@@ -77,8 +77,13 @@ the zip attached. Needs `gh` and a clean working tree. `CFBundleVersion` comes f
   Hold an app for 380ms, or press **Arrange**, and the grid starts arranging: the icons wiggle,
   remove badges appear, the held icon lifts and the others slide out of its way, and resting it
   within 36pt of a side edge for 550ms turns the page and keeps turning. **Done**, Escape or a click
-  on empty grid space ends it. The wiggle is a `TimelineView`, never `repeatForever`: a repeating
-  animation leaks into every change in the same transaction and sets the slide into slot wobbling.
+  on empty grid space ends it. The remove badge is imperator-dock-folder's, identical: the iOS
+  one, `minus.circle.fill` with a dark minus on a light grey disc, top left over the icon's corner
+  at `offset(x: -6, y: -6)`. It is not the brand red on purpose: the badge marks an option, not an
+  alarm, and a red mark on every icon made the arranging grid read as errors. It was a red X at
+  the top right until 1.1.4, ported from DockFolders 1.0.8 before it changed. The wiggle is a
+  `TimelineView`, never `repeatForever`: a repeating animation leaks into every change in the same
+  transaction and sets the slide into slot wobbling.
   `GridPaging.swift` holds the parts with no view in them, `GridMetrics`, `pageCount` and
   `PageSwipeAccumulator`, so the arithmetic can be compiled and exercised on its own
 - **Sideways swipe**: three ways in, because a panel has to answer a trackpad, a mouse wheel and a
