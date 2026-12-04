@@ -9,6 +9,14 @@
   own menu bar icon; click it and a panel drops down with the apps inside.
 </p>
 
+<p align="center">
+  <img src="Resources/Screenshots/panel.png" width="340" alt="A folder's panel open from the menu bar, showing a page of app icons">
+</p>
+
+<p align="center">
+  <img src="Resources/Screenshots/settings.png" width="640" alt="The settings window with the folder list on the left and the app grid on the right">
+</p>
+
 ## Requirements
 
 Requires macOS 14 or later, Apple silicon. Built and tested on macOS 27 only. Older versions are
@@ -209,7 +217,7 @@ name. `CFBundleVersion` is set from `git rev-list --count HEAD` and is never edi
 | `Sources/MenuBarFolders/Views/SidebarSettingsView.swift` | The Settings section: one folding header over the drive scan, the update check and Open at Login |
 | `Sources/MenuBarFolders/Views/UpdateCheckerView.swift` | The update switch, status and Check Now |
 | `Sources/MenuBarFolders/Views/` | SwiftUI: settings window, pickers, panel content |
-| `Resources/` | `Info.plist` and app icon |
+| `Resources/` | `Info.plist`, app icon and the README screenshots |
 
 The menu bar panel is drawn by `MenuBarPanel`, an `NSPanel`, rather than by `NSPopover`. macOS 27
 draws its own menu bar panels as plain rounded rectangles with no arrow and no open or close
