@@ -38,7 +38,10 @@ make release VERSION=1.0.0
 
 Bumps `Resources/Info.plist`, commits, tags `v1.0.0`, pushes, and publishes a GitHub release with
 the zip attached. Needs `gh` and a clean working tree. `CFBundleVersion` comes from
-`git rev-list --count HEAD` and is never hand-edited. Full checklist:
+`git rev-list --count HEAD` and is never hand-edited. `release` stamps that count plus one
+(`RELEASE_BUILD_NUMBER`), because the Release commit it is about to make is the one that gets
+tagged. It used to stamp the count as it stood, so every release was one behind its own tag.
+Full checklist:
 `~/.claude/skills/imperator-release/SKILL.md`.
 
 ## Architecture
@@ -49,7 +52,28 @@ the zip attached. Needs `gh` and a clean working tree. `CFBundleVersion` comes f
   than warning about them
 - **LSUIElement**: menu bar only, no dock icon
 - **MVVM**: FolderStore (`@Observable`) → Views, read with `@Environment(FolderStore.self)`
-- **Persistence**: `~/Library/Application Support/MenuBarFolders/folders.json`
+- **Persistence**: `~/Library/Application Support/MenuBarFolders/folders.json`, read by
+  `FolderFile.load`. Each folder is decoded on its own, so one bad entry costs one folder and not
+  all of them. Whenever anything could not be read, the file is first copied byte for byte to
+  `folders.unreadable-<unix time>.json` beside it, unless a copy of exactly those bytes is already
+  there (the name carries the time, so without that check a damaged file that was never saved gained
+  a copy on every launch), and AppDelegate says so at launch with a Show Copy button. A file with a
+  key this version does not know, from a newer build, decodes without a word and would lose that
+  key on the next save, so it is copied aside once as `folders.newer-<time>.json`, with no alert:
+  nothing was lost at load. The known keys come from `Mirror` on the types, so adding a property
+  cannot leave the list behind. If the file cannot be read or copied at all, `savingBlocked`
+  switches saving off for the run, because the next write would replace the only copy, and a banner
+  at the top of the sidebar says so, since the alert is easy to dismiss and every later change
+  would look as if it worked. After a load `reindex()` closes the gaps a lost folder leaves in
+  `order`, or a new folder would tie with a survivor. `FolderStore(storageURL:)` takes a file of its
+  own: `HOME` does not move Application Support on macOS, so a test had no other way to build a store
+  that cannot touch the real folders. The app passes nothing. It used to read with `try?` and
+  fall back to no folders, so one entry that did not decode emptied the app and the next change
+  overwrote the file with that. `columnsPerRow` and `itemsPerPage` are clamped on decode to the
+  same limits the store uses (`MenuBarFolder.columnRange`, `itemsPerPageRange`): a 0 from a
+  hand-edited file made the grid maths divide by zero. `MenuBarFolder.cleanName` is the one rule
+  for a folder name, used by create and rename, so a name of spaces is refused. A failed save is
+  logged with `NSLog`, not swallowed
 
 ### Key patterns
 
@@ -61,8 +85,13 @@ the zip attached. Needs `gh` and a clean working tree. `CFBundleVersion` comes f
   The descent guard sits after the `.app` check, so a bundle at the limit is still collected.
   `Backups.backupdb` is never descended into: a Time Machine store holds every app of every
   backed-up Mac. `VolumeScanSettings` lives in the same file and keys exclusions by volume name, not
-  mount path, so the choice survives unplugging the disk. Anything the scan cannot reach is added
-  with the `NSOpenPanel` behind **Choose App…** in the picker
+  mount path, so the choice survives unplugging the disk. A symlinked folder is followed once:
+  `fileExists` follows links, so one pointing back up the tree was walked again until the path got
+  too long, and skipping every symlinked folder hid the legitimate ones, an app folder linked into
+  /Applications. `collectApps` carries a `visited` set of real paths, so each folder is walked once
+  whatever links lead to it, including a ring that goes through siblings. A symlinked `.app`, like
+  Safari in the Cryptex, is collected as before, because the `.app` check comes first. Anything the scan cannot reach is added with the `NSOpenPanel` behind
+  **Choose App…** in the picker
 - **Reordering**: the sidebar folder rows position themselves by hand inside a `ScrollView` and
   reorder with a plain `DragGesture`, ported from imperator-dock-folder 1.0.8. A `List` with
   `.onMove` runs a system drag session on macOS: a translucent snapshot follows the pointer and an
@@ -130,20 +159,34 @@ the zip attached. Needs `gh` and a clean working tree. `CFBundleVersion` comes f
   and when the update lived inside `status` either one threw a known update away. Only a successful
   check changes it, and switching the check off clears it. The hourly tick exists only while the
   switch is on (`refreshSchedule()`). A version is recorded as notified once the user has answered
-  the permission question, granted or not, so a denial is not asked again every day. A tag that does
+  the permission question, granted or not, so a denial is not asked again every day; a thrown error
+  is not an answer and records nothing. `generation` is bumped when the switch goes off, and a
+  check that comes back under an older one is discarded, so a request already in flight cannot
+  republish the update row or post a notification after the switch was turned off. If it is turned
+  back on meanwhile, the discarded check starts the one the restart asked for: the restart found one
+  already running and did nothing. A tag that does
   not parse, like `1.2.x`, is never offered, and a `-` or `+` label is not a component. Outside a
   `.app` bundle `UNUserNotificationCenter.current()` raises, so `canNotify` guards every use of it:
   `swift run` still launches and still checks, it just cannot post. To see a notification, test the
   built bundle
-- MenuBarManager: one NSStatusItem per folder, objc_setAssociatedObject for click routing
+- MenuBarManager: the menu bar items belong to positions, not to folders. `slots` holds them in
+  creation order, which is the order macOS lays them out in, and position i shows the i-th visible
+  folder, so dragging the sidebar rows moves the icons now. It used to keep one item per folder for
+  good, so a reorder changed nothing until the next launch created the items in the new order.
+  Hiding or deleting a folder gives up its position, a new folder takes a new one after the others,
+  and a panel whose position now shows a different folder is closed. A panel that closes itself
+  (Escape, an outside click) removes itself from `popovers`, comparing by identity so a newer panel
+  for the same folder is not dropped. `objc_setAssociatedObject` carries the folder id on the button
+  for click routing. macOS puts a new item to the left of the earlier ones, so the first folder is
+  the rightmost icon; that is the platform's order and the sidebar order follows it
 - Panel height calculated mathematically per folder (columns × rows) and handed to the panel through
   `contentHeight`, because a SwiftUI fitting size a point short opens the panel clipped
 - Never go back to `NSPopover`. It draws neither the shape nor the corner macOS puts on a menu bar
   panel, and exposes no radius to set. `MenuBarPanel.swift` carries the measurements and the reason
   its constant sits higher than the corner it draws; read them there rather than restating them
 - `MenuBarPanel` owns dismissal: its own global mouse-down monitor and a local keyDown monitor for
-  Escape, plus `onClose` so the owner can clear `activePopoverID`. MenuBarManager no longer writes
-  any of that by hand, and `setupEventMonitors` is left empty on purpose
+  Escape, plus `onClose` so the owner can clear `activePopoverID`. MenuBarManager writes none of
+  that by hand, and has no monitor code of its own
 - Outside is decided from `NSEvent.mouseLocation`, never from the monitor having fired. A global
   monitor is documented to see only other apps' events, but the first click into an inactive
   `.accessory` app reaches it too, so closing on every event shut the panel before the click landed
@@ -165,8 +208,8 @@ Sources/MenuBarFolders/
   AppDelegate.swift       # Lifecycle, settings window, app menu with Cmd+Q
   AppColors.swift         # Centralized brand color (AppColors.brand)
   Models/                 # MenuBarFolder, AppEntry (Codable)
-  Services/               # FolderStore, MenuBarManager, MenuBarPanel, AppDiscovery, GridPaging, UpdateChecker, LucideIcons, SVGRenderer
-  Views/                  # ContentView, FolderList/Detail, AppGridCarousel, AppPicker, IconPicker, Popover, Settings, SidebarSettings, SidebarActionLabel, BrandSwitch, UpdateCheckerView, AboutPanel
+  Services/               # FolderStore, FolderFile, MenuBarManager, MenuBarPanel, AppDiscovery, GridPaging, UpdateChecker, LucideIcons, SVGRenderer
+  Views/                  # ContentView, FolderList/Detail, AppGridCarousel, AppPicker, IconPicker, Popover, LaunchAtLoginToggle, SidebarSettings, SidebarActionLabel, BrandSwitch, UpdateCheckerView, AboutPanel
 ```
 
 ## Brand Book
@@ -236,7 +279,14 @@ Key rules:
   margin with negative trailing padding rather than a frame, which would clip the hit area. The
   update buttons are plain text rather than stock `Button`s, because the forced accent would make a
   stock button's label red
-- **LaunchAtLoginToggle**: brand book §7.2 pattern with hover opacity, defined in SettingsView.swift.
+- **LaunchAtLoginToggle**: brand book §7.2 pattern with hover opacity, defined in
+  LaunchAtLoginToggle.swift. It registers in the binding's setter, not an `onChange`, and re-reads
+  `SMAppService.mainApp.status` when the view appears and when the app becomes active: the sidebar
+  copy lives as long as the settings window, and System Settings can change the login item
+  meanwhile. An `onChange` would answer that re-read by calling register() again. The view seeds
+  from a cache (`LoginItem.cached`), because `@State`'s initial value is evaluated every time the
+  struct is built, on every re-render of a parent, and a ServiceManagement call there was made over
+  and over for a value SwiftUI throws away
   Two layouts: `.spread` in the sidebar puts the label left and the switch on the right edge like
   every other row there, `.together` in the panel footer keeps them side by side on the left beside
   Settings, About and Quit. The switch carries no fixed frame and no cursor modifier: on macOS 27 it

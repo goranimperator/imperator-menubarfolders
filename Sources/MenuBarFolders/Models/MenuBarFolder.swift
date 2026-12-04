@@ -1,6 +1,24 @@
 import Foundation
 
 struct MenuBarFolder: Identifiable, Codable, Hashable {
+    /// The limits the store holds a setting to, shared with the decoder so a value read from
+    /// disk meets the same ones. A `columnsPerRow` of 0 from a hand-edited file made the grid
+    /// maths divide by zero and trap, on every launch that touched the folder.
+    static let columnRange = 2...6
+    static let itemsPerPageRange = 2...30
+
+    static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// A folder name with its surrounding whitespace removed, or nil when nothing is left. One
+    /// rule for creating and renaming: a name of spaces made a status item with an invisible
+    /// tooltip.
+    static func cleanName(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     let id: UUID
     var name: String
     var iconName: String
@@ -35,11 +53,11 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
         customSVG = try container.decodeIfPresent(String.self, forKey: .customSVG)
         apps = try container.decode([AppEntry].self, forKey: .apps)
         order = try container.decode(Int.self, forKey: .order)
-        columnsPerRow = try container.decodeIfPresent(Int.self, forKey: .columnsPerRow) ?? 3
+        columnsPerRow = Self.clamp(try container.decodeIfPresent(Int.self, forKey: .columnsPerRow) ?? 3, to: Self.columnRange)
         // Added after 1.1.4. 9 fills a three-column page three rows deep, which is
         // the default column count, so a folder written before this reads as one
         // page of nine rather than changing shape.
-        itemsPerPage = try container.decodeIfPresent(Int.self, forKey: .itemsPerPage) ?? 9
+        itemsPerPage = Self.clamp(try container.decodeIfPresent(Int.self, forKey: .itemsPerPage) ?? 9, to: Self.itemsPerPageRange)
         // Added after 1.1.1, so folders.json written before it has no key here.
         isHidden = try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
     }

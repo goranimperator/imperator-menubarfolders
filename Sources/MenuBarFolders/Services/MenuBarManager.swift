@@ -6,11 +6,16 @@ private var folderIDKey: UInt8 = 0
 
 @MainActor
 class MenuBarManager: NSObject {
+    /// The menu bar items in the order they were created, which is the order macOS lays them out
+    /// in. An item belongs to a position, not to a folder: reordering the folders moves which
+    /// folder each position shows. `syncStatusItems` used to keep one item per folder for good, so
+    /// dragging the sidebar rows changed nothing in the menu bar until the next launch created the
+    /// items in the new order.
+    private var slots: [NSStatusItem] = []
+    /// Which of those items currently shows each folder.
     private var statusItems: [UUID: NSStatusItem] = [:]
     private var popovers: [UUID: MenuBarPanel] = [:]
     private var activePopoverID: UUID?
-    private var eventMonitor: Any?
-    private var localMonitor: Any?
     private let store: FolderStore
     private weak var appDelegate: AppDelegate?
 
@@ -24,40 +29,48 @@ class MenuBarManager: NSObject {
         // A hidden folder keeps its apps and its row in the settings window, but
         // owns no status item, so it draws nothing in the menu bar.
         let visible = store.folders.filter { !$0.isHidden }
-        let currentIDs = Set(statusItems.keys)
         let visibleIDs = Set(visible.map { $0.id })
 
-        for id in currentIDs.subtracting(visibleIDs) {
+        // A folder that is hidden or deleted gives up its position.
+        for id in Set(statusItems.keys).subtracting(visibleIDs) {
             removeStatusItem(for: id)
         }
 
+        // A folder that has none yet gets a new one after the existing ones.
+        while slots.count < visible.count {
+            slots.append(makeSlot())
+        }
+
+        // Position i shows the i-th visible folder, so the menu bar follows the sidebar.
+        var assigned: [UUID: NSStatusItem] = [:]
+        for (folder, slot) in zip(visible, slots) {
+            assigned[folder.id] = slot
+        }
+
+        // A panel hangs off the icon it was opened from. If that position now shows another
+        // folder, the panel would sit under the wrong icon, so it closes.
+        for (id, old) in statusItems where assigned[id] !== old {
+            closePopover(for: id)
+        }
+
+        statusItems = assigned
         for folder in visible {
-            if statusItems[folder.id] != nil {
-                updateStatusItem(for: folder)
-            } else {
-                createStatusItem(for: folder)
-            }
+            if let slot = statusItems[folder.id] { configure(slot, for: folder) }
         }
     }
 
-    private func createStatusItem(for folder: MenuBarFolder) {
+    private func makeSlot() -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        guard let button = item.button else { return }
-
-        button.image = statusBarIcon(for: folder)
-        button.toolTip = folder.name
-
-        objc_setAssociatedObject(button, &folderIDKey, folder.id.uuidString, .OBJC_ASSOCIATION_RETAIN)
-        button.target = self
-        button.action = #selector(statusItemClicked(_:))
-
-        statusItems[folder.id] = item
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked(_:))
+        return item
     }
 
-    private func updateStatusItem(for folder: MenuBarFolder) {
-        guard let item = statusItems[folder.id], let button = item.button else { return }
+    private func configure(_ item: NSStatusItem, for folder: MenuBarFolder) {
+        guard let button = item.button else { return }
         button.image = statusBarIcon(for: folder)
         button.toolTip = folder.name
+        objc_setAssociatedObject(button, &folderIDKey, folder.id.uuidString, .OBJC_ASSOCIATION_RETAIN)
     }
 
     private func statusBarIcon(for folder: MenuBarFolder) -> NSImage {
@@ -68,11 +81,14 @@ class MenuBarManager: NSObject {
     }
 
     private func removeStatusItem(for id: UUID) {
-        if let item = statusItems[id] {
+        if let item = statusItems.removeValue(forKey: id) {
             NSStatusBar.system.removeStatusItem(item)
+            slots.removeAll { $0 === item }
         }
-        statusItems.removeValue(forKey: id)
-        popovers.removeValue(forKey: id)
+        // Close it, not just forget it. Dropping the reference left the panel on screen when its
+        // folder was hidden or deleted from the settings window: the panel's own dismiss monitor
+        // does not see clicks inside this app, so it stayed until the next click elsewhere.
+        popovers.removeValue(forKey: id)?.close()
         if activePopoverID == id { activePopoverID = nil }
     }
 
@@ -149,9 +165,16 @@ class MenuBarManager: NSObject {
         // The grid's height is calculated, not measured: the rows are laid out
         // by hand and a fitting size a point short opens the panel clipped.
         panel.contentHeight = { totalHeight }
-        panel.onClose = { [weak self] in
+        panel.onClose = { [weak self, weak panel] in
             guard let self else { return }
             if self.activePopoverID == folderID { self.activePopoverID = nil }
+            // Escape and an outside click close the panel without going through `closePopover`,
+            // and the dead panel, its hosting view and the folder it was built from stayed in
+            // `popovers` until that icon was clicked again. Only this panel is dropped: the
+            // folder may already have a newer one.
+            if let panel, self.popovers[folderID] === panel {
+                self.popovers.removeValue(forKey: folderID)
+            }
         }
 
         popovers[folderID] = panel
@@ -163,28 +186,9 @@ class MenuBarManager: NSObject {
     }
 
     private func closePopover(for folderID: UUID) {
-        popovers[folderID]?.close()
+        // Removed with the close: a closed panel was kept in `popovers` until its folder was
+        // opened again or removed.
+        popovers.removeValue(forKey: folderID)?.close()
         if activePopoverID == folderID { activePopoverID = nil }
-        teardownEventMonitors()
-    }
-
-    private func setupEventMonitors(for folderID: UUID) {
-        // Click-outside dismissal and Escape both live in MenuBarPanel now. It
-        // owns the same global monitor, with the same two exceptions this app
-        // had to write by hand: the pointer inside the panel, and the status
-        // item's own click, which the button's action already toggles.
-    }
-
-    private func teardownEventMonitors() {
-        if let monitor = eventMonitor {
-            NSEvent.removeMonitor(monitor)
-            eventMonitor = nil
-        }
-        if let monitor = localMonitor {
-            NSEvent.removeMonitor(monitor)
-            localMonitor = nil
-        }
     }
 }
-
-

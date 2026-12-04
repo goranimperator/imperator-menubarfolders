@@ -23,6 +23,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if store.folders.isEmpty {
             showSettingsWindow()
         }
+        if let problem = store.loadProblem {
+            showLoadProblem(problem)
+        }
+    }
+
+    /// Said once at launch when folders.json could not be read in full, so a folder that went
+    /// missing is explained instead of silently gone. The unreadable file was already copied
+    /// aside by `FolderFile` before anything could write over it.
+    private func showLoadProblem(_ problem: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Some folders could not be read"
+        var text = problem
+        if store.backupURL != nil {
+            text += " The original file was kept as a copy next to it."
+        }
+        if store.savingBlocked {
+            text += " Changes will not be saved until this is fixed."
+        }
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
+        if store.backupURL != nil { alert.addButton(withTitle: "Show Copy") }
+        if alert.runModal() == .alertSecondButtonReturn, let backup = store.backupURL {
+            NSWorkspace.shared.activateFileViewerSelecting([backup])
+        }
     }
 
     private func setupMainMenu() {

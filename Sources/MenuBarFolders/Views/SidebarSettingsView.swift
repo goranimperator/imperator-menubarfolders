@@ -79,7 +79,7 @@ struct SidebarSettingsView: View {
                     ExternalDrivesView()
                     UpdateCheckerView()
                     // Last in the sidebar, as the footer of it.
-                    SettingsView()
+                    LaunchAtLoginToggle(layout: .spread)
                 }
                 .padding(.horizontal, Self.contentMargin)
                 .padding(.bottom, Self.contentBottom)

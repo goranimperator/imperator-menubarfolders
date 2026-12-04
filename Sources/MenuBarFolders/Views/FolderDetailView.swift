@@ -5,6 +5,10 @@ struct FolderDetailView: View {
     @Environment(FolderStore.self) private var store
     @State private var editingName: String = ""
     @State private var isEditingName = false
+    /// The folder whose name is being edited. The rename goes to this one, not to whichever
+    /// folder is selected when Return is pressed: clicking another folder in the sidebar swaps
+    /// `folder` while the field is open, and the text typed for A used to land on B.
+    @State private var editingFolderID: UUID?
     @State private var showAppPicker = false
     @State private var showIconPicker = false
     @FocusState private var nameFieldFocused: Bool
@@ -28,7 +32,12 @@ struct FolderDetailView: View {
             Divider()
             grid
         }
-        .onChange(of: folder.id) { _, _ in isArranging = false }
+        .onChange(of: folder.id) { _, _ in
+            isArranging = false
+            // Selecting another folder while the name field is open commits the rename against
+            // the folder it was typed for, which is the one it is still holding the id of.
+            if isEditingName { commitRename() }
+        }
         .onChange(of: folder.apps.isEmpty) { _, empty in
             if empty { isArranging = false }
         }
@@ -68,18 +77,18 @@ struct FolderDetailView: View {
             .help("Change icon")
 
             if isEditingName {
-                TextField("Name", text: $editingName, onCommit: {
-                    if !editingName.isEmpty {
-                        store.renameFolder(folder, to: editingName)
-                    }
-                    isEditingName = false
-                })
+                TextField("Name", text: $editingName, onCommit: commitRename)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 18, weight: .semibold))
                 .focused($nameFieldFocused)
                 .onAppear {
                     editingName = folder.name
                     nameFieldFocused = true
+                }
+                // Clicking anywhere else commits too. It used to commit only on Return, so
+                // clicking away left the field open with the old name stored.
+                .onChange(of: nameFieldFocused) { _, focused in
+                    if !focused && isEditingName { commitRename() }
                 }
             } else {
                 Text(folder.name)
@@ -88,6 +97,7 @@ struct FolderDetailView: View {
                     .truncationMode(.tail)
                     .onTapGesture {
                         editingName = folder.name
+                        editingFolderID = folder.id
                         isEditingName = true
                     }
             }
@@ -133,6 +143,20 @@ struct FolderDetailView: View {
     }
 
     // MARK: - Grid settings
+
+    /// Saves the name when it has something in it and differs from the current one; an empty or
+    /// whitespace name is dropped and the old one stays.
+    private func commitRename() {
+        defer {
+            isEditingName = false
+            editingFolderID = nil
+        }
+        guard let id = editingFolderID,
+              let target = store.folders.first(where: { $0.id == id }),
+              let name = MenuBarFolder.cleanName(editingName),
+              name != target.name else { return }
+        store.renameFolder(target, to: name)
+    }
 
     private static let columnOptions = [2, 3, 4, 5, 6]
     /// 20 fills a four-column page five rows deep.

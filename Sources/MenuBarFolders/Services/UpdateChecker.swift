@@ -60,6 +60,12 @@ final class UpdateChecker: NSObject {
 
     @ObservationIgnored private var timer: Timer?
 
+    /// Bumped whenever the switch goes off. A check carries the value it started under, and a
+    /// result that comes back under an older one is thrown away. Without it a request already in
+    /// flight finished after the switch was turned off, published the update row again and posted
+    /// a notification, which contradicted "switching the check off clears it".
+    @ObservationIgnored private var generation = 0
+
     /// The one network call, replaceable so a probe can answer without a network.
     @ObservationIgnored var fetch: (URLRequest) async throws -> (Data, URLResponse) = {
         try await URLSession.shared.data(for: $0)
@@ -113,6 +119,7 @@ final class UpdateChecker: NSObject {
             // a result of a check the user just turned off. Check Now brings it
             // back.
             available = nil
+            generation += 1
             if status != .checking { status = .idle }
         }
     }
@@ -129,6 +136,7 @@ final class UpdateChecker: NSObject {
     func check() async {
         guard status != .checking else { return }
         status = .checking
+        let ticket = generation
 
         var request = URLRequest(url: Self.latestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -136,6 +144,15 @@ final class UpdateChecker: NSObject {
 
         do {
             let (data, response) = try await fetch(request)
+            // The switch went off while this was in flight: say nothing, count nothing.
+            guard ticket == generation else {
+                status = .idle
+                // Switched off and on again while this was in flight: the restart found a check
+                // already running and did nothing, and this one is thrown away, so nothing would
+                // run until the next hourly tick. Start the one the restart asked for.
+                if isEnabled { checkIfDue() }
+                return
+            }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 status = .failed
                 return
@@ -154,9 +171,14 @@ final class UpdateChecker: NSObject {
             let release = Release(version: version, page: latest.htmlURL)
             available = release
             status = .idle
-            await notifyOnce(release)
+            await notifyOnce(release, ticket: ticket)
         } catch {
-            status = .failed
+            if ticket == generation {
+                status = .failed
+            } else {
+                status = .idle
+                if isEnabled { checkIfDue() }
+            }
         }
     }
 
@@ -208,11 +230,20 @@ final class UpdateChecker: NSObject {
     /// left it unset and every successful daily check asked again for a version
     /// the user had already turned down. A notification that fails to post is
     /// the one case that still retries.
-    private func notifyOnce(_ release: Release) async {
+    private func notifyOnce(_ release: Release, ticket: Int) async {
         guard Self.canNotify else { return }
         guard UserDefaults.standard.string(forKey: Self.notifiedKey) != release.version else { return }
         let center = UNUserNotificationCenter.current()
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        // An error is not an answer. It used to read as a denial and record the version, so a
+        // transient failure meant that version was never offered. Only a real "no" is recorded.
+        let granted: Bool
+        do {
+            granted = try await center.requestAuthorization(options: [.alert, .sound])
+        } catch {
+            return
+        }
+        // The permission prompt waits for the user, long enough for the switch to go off.
+        guard ticket == generation else { return }
         guard granted else {
             UserDefaults.standard.set(release.version, forKey: Self.notifiedKey)
             return

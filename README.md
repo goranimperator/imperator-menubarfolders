@@ -75,7 +75,7 @@ The settings window is where folders are built:
 | Check for updates | Ask GitHub once a day for a newer release; **Check Now** asks straight away |
 | Double-click an app | Give it a custom label |
 | Eye | Hide a folder from the menu bar, or bring it back |
-| Drag | Reorder folders in the sidebar, or apps in the grid: the row or icon lifts and the rest slide out of its way |
+| Drag | Reorder folders in the sidebar, or apps in the grid: the row or icon lifts and the rest slide out of its way. The menu bar icons follow the sidebar order |
 
 The panel sizes itself from one page rather than from the whole folder, so a folder of forty apps
 opens the same height as a folder of nine and pages sideways for the rest. A folder with fewer apps
@@ -125,6 +125,12 @@ Folders are stored as one JSON file:
 ```
 ~/Library/Application Support/MenuBarFolders/folders.json
 ```
+
+If part of that file cannot be read, the app loads the folders that did read, tells you at launch,
+and keeps the original untouched as `folders.unreadable-<time>.json` next to it before anything
+is saved. One damaged folder costs that folder, not all of them. A file written by a newer version
+of the app is copied aside once as `folders.newer-<time>.json`, so going back and forth between
+versions cannot lose what the older one does not know about.
 
 ## Build from source
 
@@ -186,6 +192,7 @@ name. `CFBundleVersion` is set from `git rev-list --count HEAD` and is never edi
 | `Sources/MenuBarFolders/AppColors.swift` | Brand colour |
 | `Sources/MenuBarFolders/Models/` | `MenuBarFolder`, `AppEntry`, both `Codable` |
 | `Sources/MenuBarFolders/Services/FolderStore.swift` | `@Observable` store, JSON persistence |
+| `Sources/MenuBarFolders/Services/FolderFile.swift` | Reads folders.json one folder at a time and keeps a copy of anything unreadable |
 | `Sources/MenuBarFolders/Services/MenuBarManager.swift` | One `NSStatusItem` per folder, panel lifecycle |
 | `Sources/MenuBarFolders/Services/MenuBarPanel.swift` | The menu bar panel itself: corner, material, dismissal |
 | `Sources/MenuBarFolders/Services/AppDiscovery.swift` | Scans the app directories and external drives, reads `LSUIElement` |

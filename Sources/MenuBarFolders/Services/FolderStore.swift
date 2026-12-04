@@ -13,27 +13,58 @@ final class FolderStore {
 
     private let storageURL: URL
 
-    init() {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("MenuBarFolders")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        storageURL = dir.appendingPathComponent("folders.json")
+    /// Set at launch when folders.json could not be read in full. AppDelegate shows it once.
+    private(set) var loadProblem: String?
+    private(set) var backupURL: URL?
+    /// When the file is unreadable and could not be backed up, saving would overwrite the only
+    /// copy of the user's folders, so it is switched off for the run.
+    @ObservationIgnored private(set) var savingBlocked = false
+
+    /// The app passes nothing and gets `~/Library/Application Support/MenuBarFolders/folders.json`.
+    /// `storageURL` exists so a test can give the store a file of its own: `HOME` does not move
+    /// Application Support on macOS, so there was no other way to build a store that could not
+    /// touch the user's real folders.
+    init(storageURL: URL? = nil) {
+        if let storageURL {
+            self.storageURL = storageURL
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            let dir = appSupport.appendingPathComponent("MenuBarFolders")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            self.storageURL = dir.appendingPathComponent("folders.json")
+        }
         load()
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
-        guard let data = try? Data(contentsOf: storageURL),
-              let decoded = try? JSONDecoder().decode([MenuBarFolder].self, from: data) else { return }
-        folders = decoded.sorted { $0.order < $1.order }
+        let result = FolderFile.load(from: storageURL)
+        folders = result.folders
+        // Close any gaps. A folder that failed to decode leaves a hole in the `order` values, and
+        // `createFolder` numbers a new folder by the count, which then ties with a survivor and
+        // leaves their relative order to the sort.
+        reindex()
+        loadProblem = result.problem
+        backupURL = result.backupURL
+        savingBlocked = result.blocksSaving
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(folders) else { return }
-        try? data.write(to: storageURL, options: .atomic)
+        guard !savingBlocked else {
+            NSLog("MenuBarFolders: not saving, folders.json could not be read or copied at launch")
+            return
+        }
+        do {
+            let data = try JSONEncoder().encode(folders)
+            try data.write(to: storageURL, options: .atomic)
+        } catch {
+            // Not silent any more: a failed save used to vanish, and the next launch then
+            // opened on the old file with nothing to say why.
+            NSLog("MenuBarFolders: could not save folders.json: \(error)")
+        }
     }
 
     func createFolder(name: String, iconName: String = "folder") {
+        guard let name = MenuBarFolder.cleanName(name) else { return }
         let folder = MenuBarFolder(name: name, iconName: iconName, order: folders.count)
         folders.append(folder)
         save()
@@ -53,7 +84,8 @@ final class FolderStore {
     }
 
     func renameFolder(_ folder: MenuBarFolder, to name: String) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        guard let name = MenuBarFolder.cleanName(name),
+              let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
         folders[idx].name = name
         save()
         syncMenuBar()
@@ -89,13 +121,13 @@ final class FolderStore {
 
     func updateColumns(for folder: MenuBarFolder, columns: Int) {
         guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].columnsPerRow = max(2, min(columns, 6))
+        folders[idx].columnsPerRow = MenuBarFolder.clamp(columns, to: MenuBarFolder.columnRange)
         save()
     }
 
     func updateItemsPerPage(for folder: MenuBarFolder, itemsPerPage: Int) {
         guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].itemsPerPage = max(2, min(itemsPerPage, 30))
+        folders[idx].itemsPerPage = MenuBarFolder.clamp(itemsPerPage, to: MenuBarFolder.itemsPerPageRange)
         save()
     }
 

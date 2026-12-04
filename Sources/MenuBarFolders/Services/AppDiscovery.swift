@@ -68,14 +68,15 @@ nonisolated enum AppDiscovery {
 
     static func installedApps() -> [DiscoveredApp] {
         var urls: [URL] = []
+        var visited = Set<String>()
 
         for searchPath in fixedSearchPaths {
-            collectApps(in: searchPath, into: &urls, depthRemaining: fixedPathScanDepth)
+            collectApps(in: searchPath, into: &urls, depthRemaining: fixedPathScanDepth, visited: &visited)
         }
 
         if VolumeScanSettings.scanExternalDrives {
             for volume in scannableVolumes() {
-                collectApps(in: volume.path, into: &urls, depthRemaining: volumeScanDepth)
+                collectApps(in: volume.path, into: &urls, depthRemaining: volumeScanDepth, visited: &visited)
             }
         }
 
@@ -97,8 +98,15 @@ nonisolated enum AppDiscovery {
     /// Walks `dir` for `.app` bundles. `depthRemaining` is the number of directory levels
     /// still allowed, `nil` for no limit; a bundle sitting at the limit is still collected
     /// because the descent guard comes after the `.app` check.
-    private static func collectApps(in dir: String, into urls: inout [URL], depthRemaining: Int?) {
+    ///
+    /// `visited` holds the real path of every folder already walked in this scan. A symlinked
+    /// folder is followed, so an app folder linked into /Applications is found, but a link that
+    /// leads back to somewhere already walked is not entered twice. `fileExists` follows links,
+    /// so without this a link pointing up the tree was walked again and again until the path got
+    /// too long, and the first fix, skipping every symlinked folder, hid the legitimate ones.
+    static func collectApps(in dir: String, into urls: inout [URL], depthRemaining: Int?, visited: inout Set<String>) {
         let fm = FileManager.default
+        guard visited.insert(URL(fileURLWithPath: dir).resolvingSymlinksInPath().path).inserted else { return }
 
         // String-based API, so Cryptex symlinks on macOS Sequoia+ are seen (brand book §22.1)
         guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return }
@@ -118,7 +126,7 @@ nonisolated enum AppDiscovery {
             var isDirectory: ObjCBool = false
             guard fm.fileExists(atPath: fullPath, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
 
-            collectApps(in: fullPath, into: &urls, depthRemaining: depthRemaining.map { $0 - 1 })
+            collectApps(in: fullPath, into: &urls, depthRemaining: depthRemaining.map { $0 - 1 }, visited: &visited)
         }
     }
 

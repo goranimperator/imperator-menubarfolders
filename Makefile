@@ -4,6 +4,10 @@ BUNDLE      = build/$(APP_NAME).app
 DIST        = dist
 ZIP         = $(DIST)/Imperator-MenuBarFolders-$(VERSION).zip
 BUILD_NUMBER = $(shell git rev-list --count HEAD)
+# What `release` stamps. It makes one more commit, the Release commit, after it has written the
+# plist, so the tagged commit is number BUILD_NUMBER + 1. Stamping BUILD_NUMBER itself left every
+# release one behind the commit count of its own tag.
+RELEASE_BUILD_NUMBER = $(shell expr $$(git rev-list --count HEAD) + 1)
 
 # Self-signed identity, not ad-hoc. The app registers a login item through
 # SMAppService, and that registration is keyed to the bundle's designated
@@ -72,8 +76,8 @@ dist: check-version build
 release: check-version
 	@git diff --quiet && git diff --cached --quiet || { echo "Working tree dirty -- commit first."; exit 1; }
 	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" Resources/Info.plist
-	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(BUILD_NUMBER)" Resources/Info.plist
-	$(MAKE) dist VERSION=$(VERSION)
+	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(RELEASE_BUILD_NUMBER)" Resources/Info.plist
+	$(MAKE) dist VERSION=$(VERSION) BUILD_NUMBER=$(RELEASE_BUILD_NUMBER)
 	git add Resources/Info.plist
 	git commit -m "Release v$(VERSION)"
 	git tag -a v$(VERSION) -m "$(APP_NAME) $(VERSION)"

@@ -35,6 +35,18 @@ struct ContentView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             // No app name heading here: the window title bar already carries it.
+            // Saving is off for the run when folders.json could not be read or copied. The alert
+            // at launch is the only other word of it, and every create and rename afterwards
+            // would look as if it worked and be gone at the next launch.
+            if store.savingBlocked {
+                Text("Changes are not being saved. folders.json could not be read.")
+                    .font(.caption2)
+                    .foregroundStyle(AppColors.brand)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Divider()
+            }
             FolderListView(selectedFolder: $selectedFolder)
                 .frame(maxHeight: .infinity)
 
@@ -125,12 +137,12 @@ struct NewFolderSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Create") {
-                    guard !name.isEmpty else { return }
-                    onCreate(name, iconName)
+                    guard let clean = MenuBarFolder.cleanName(name) else { return }
+                    onCreate(clean, iconName)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.isEmpty)
+                .disabled(MenuBarFolder.cleanName(name) == nil)
             }
         }
         .padding(20)
