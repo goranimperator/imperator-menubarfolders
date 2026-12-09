@@ -6,6 +6,10 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
     /// maths divide by zero and trap, on every launch that touched the folder.
     static let columnRange = 2...6
     static let itemsPerPageRange = 2...30
+    /// The menu bar glyph sizes the Icon dropdown offers, in points. 18 is the size every folder had
+    /// before the choice existed.
+    static let iconSizes = [18, 16, 15, 14, 12]
+    static let defaultIconSize = 18
 
     static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
@@ -30,6 +34,8 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
     /// rather than from the app count, so a folder of forty apps opens the same
     /// size as a folder of nine and swipes sideways for the rest.
     var itemsPerPage: Int
+    /// Size of this folder's menu bar icon, one of `iconSizes`.
+    var menuBarIconSize: Int
     /// Hidden folders keep their apps but get no menu bar icon.
     var isHidden: Bool
 
@@ -42,6 +48,7 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
         self.order = order
         self.columnsPerRow = columnsPerRow
         self.itemsPerPage = itemsPerPage
+        self.menuBarIconSize = Self.defaultIconSize
         self.isHidden = isHidden
     }
 
@@ -58,6 +65,9 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
         // the default column count, so a folder written before this reads as one
         // page of nine rather than changing shape.
         itemsPerPage = Self.clamp(try container.decodeIfPresent(Int.self, forKey: .itemsPerPage) ?? 9, to: Self.itemsPerPageRange)
+        // Added after 1.1.5.1. A value outside the offered sizes falls back to the default.
+        let size = try container.decodeIfPresent(Int.self, forKey: .menuBarIconSize) ?? Self.defaultIconSize
+        menuBarIconSize = Self.iconSizes.contains(size) ? size : Self.defaultIconSize
         // Added after 1.1.1, so folders.json written before it has no key here.
         isHidden = try container.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
     }

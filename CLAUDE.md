@@ -132,6 +132,10 @@ Full checklist:
   scrolls in the gaps between icons. The menu bar panel cannot use a monitor at all: it is a
   `.nonactivatingPanel`, so the app is not frontmost while it is open. It overrides
   `scrollWheel(with:)` on the window and feeds `PanelScrollRelay`
+- **Icon size**: `MenuBarFolder.menuBarIconSize`, one of `iconSizes` (18, 16, 15, 14, 12), default 18,
+  `decodeIfPresent` and reset to 18 on decode if it is not an offered size. It sizes the menu bar glyph
+  only. The settings bar tries three spacings through `ViewThatFits` and the detail pane has a
+  `minWidth` of 500, so the row never clips; the page preview sits at the right edge
 - **Per page**: `MenuBarFolder.itemsPerPage`, default 9, `decodeIfPresent` so folders.json written
   before 1.1.4 still reads. The panel's height comes from `min(appCount, itemsPerPage)` rows, not
   from the app count, so a folder of forty apps opens the same size as one of nine. There is no
@@ -237,7 +241,7 @@ Key rules:
   holding open the gap where the hidden trash would be
 - **Detail pane**: two rows of chrome over the grid, the shape imperator-dock-folder uses. The
   header carries the folder icon button, the name, then Arrange (or Done) and Add Apps; the bar under it
-  carries Per row, Per page and the dot-matrix page preview. One constant,
+  carries Icon, Per row, Per page and the dot-matrix page preview. One constant,
   `FolderDetailView.paneInset`, insets both, so everything lines up down each edge
 - **External drives**: `ExternalDrivesView` is the first row inside the Settings accordion, with
   the other settings. The master switch is **Scan drives for apps**; one row per mounted drive

@@ -74,6 +74,7 @@ The settings window is where folders are built:
 | Add Folder | Create a folder |
 | Folder icon | Open the icon picker: 138 Lucide icons, searchable, or paste your own SVG |
 | Name field | Rename the folder; the name is also the menu bar icon's tooltip |
+| Icon | Size of the folder's menu bar icon: 18, 16, 15, 14 or 12 pt |
 | Per row | 2 to 6 apps per row in the panel |
 | Per page | How many apps one page holds before the grid pages sideways |
 | Arrange | Wiggle the icons so they can be moved and removed; holding an app does the same |

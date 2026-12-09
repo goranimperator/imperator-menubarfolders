@@ -12,9 +12,9 @@ struct ContentView: View {
                 .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
 
             detail
-                .frame(minWidth: 400)
+                .frame(minWidth: 500)
         }
-        .frame(minWidth: 700, minHeight: 500)
+        .frame(minWidth: 740, minHeight: 500)
         .sheet(isPresented: $showNewFolderSheet) {
             NewFolderSheet { name, iconName in
                 store.createFolder(name: name, iconName: iconName)

@@ -74,7 +74,7 @@ class MenuBarManager: NSObject {
     }
 
     private func statusBarIcon(for folder: MenuBarFolder) -> NSImage {
-        if let img = folderStatusIcon(folder, size: 18) { return img }
+        if let img = folderStatusIcon(folder, size: CGFloat(folder.menuBarIconSize)) { return img }
         let fallback = NSImage(systemSymbolName: "folder", accessibilityDescription: folder.name)!
         fallback.isTemplate = true
         return fallback

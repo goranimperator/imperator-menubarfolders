@@ -131,6 +131,14 @@ final class FolderStore {
         save()
     }
 
+    func updateIconSize(for folder: MenuBarFolder, size: Int) {
+        guard MenuBarFolder.iconSizes.contains(size),
+              let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        folders[idx].menuBarIconSize = size
+        save()
+        syncMenuBar()
+    }
+
     func toggleHidden(for folder: MenuBarFolder) {
         guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
         folders[idx].isHidden.toggle()

@@ -162,13 +162,38 @@ struct FolderDetailView: View {
     /// 20 fills a four-column page five rows deep.
     private static let pageOptions = [4, 6, 8, 9, 12, 16, 20]
 
+    /// The whole bar has to fit the pane at its narrowest, so it tries the roomy spacing first and
+    /// falls back to a tighter one instead of clipping. The pickers sit left with one gap between
+    /// them, and the preview sits at the right edge, never closer than that same gap.
     @ViewBuilder
     private var gridSettingsBar: some View {
-        HStack(spacing: 20) {
+        ViewThatFits(in: .horizontal) {
+            gridSettingsRow(gap: 20, pickerWidth: 60)
+            gridSettingsRow(gap: 12, pickerWidth: 56)
+            gridSettingsRow(gap: 8, pickerWidth: 52)
+        }
+        .padding(.horizontal, Self.paneInset)
+        .padding(.vertical, 8)
+    }
+
+    private func gridSettingsRow(gap: CGFloat, pickerWidth: CGFloat) -> some View {
+        HStack(spacing: gap) {
+            labelledPicker(
+                "Icon",
+                help: "The size of this folder's icon in the menu bar, in points",
+                options: MenuBarFolder.iconSizes,
+                width: pickerWidth,
+                selection: Binding(
+                    get: { folder.menuBarIconSize },
+                    set: { store.updateIconSize(for: folder, size: $0) }
+                )
+            )
+
             labelledPicker(
                 "Per row",
                 help: "How many apps the panel shows per row",
                 options: Self.columnOptions,
+                width: pickerWidth,
                 selection: Binding(
                     get: { folder.columnsPerRow },
                     set: { store.updateColumns(for: folder, columns: $0) }
@@ -179,22 +204,21 @@ struct FolderDetailView: View {
                 "Per page",
                 help: "How many apps one page holds before the grid swipes sideways",
                 options: Self.pageOptions,
+                width: pickerWidth,
                 selection: Binding(
                     get: { folder.itemsPerPage },
                     set: { store.updateItemsPerPage(for: folder, itemsPerPage: $0) }
                 )
             )
 
-            Spacer()
+            Spacer(minLength: gap)
 
             gridPreview
         }
-        .padding(.horizontal, Self.paneInset)
-        .padding(.vertical, 8)
     }
 
     @ViewBuilder
-    private func labelledPicker(_ title: String, help: String, options: [Int],
+    private func labelledPicker(_ title: String, help: String, options: [Int], width: CGFloat,
                                 selection: Binding<Int>) -> some View {
         HStack(spacing: 6) {
             Text(title)
@@ -208,7 +232,7 @@ struct FolderDetailView: View {
                     Text("\(n)").tag(n)
                 }
             }
-            .frame(width: 60)
+            .frame(width: width)
             // Same reason as the header buttons: the forced accent would make
             // the number red.
             .tint(.primary)
