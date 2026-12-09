@@ -42,7 +42,21 @@ enum LucideIcons {
         return image
     }
 
+    /// Drawn by the system's own SVG renderer, the same one the menu bar icon uses, and tinted to
+    /// `color`. The hand-written parser below only understands Lucide-style stroked shapes on a
+    /// 24x24 grid, so a pasted SVG with a `viewBox`, `<use>`, `transform` or filled paths came out
+    /// as a stray fragment. It stays as the fallback for markup the system cannot read.
     static func previewImageFromSVG(_ svg: String, size: CGFloat = 24, color: NSColor = .white) -> NSImage? {
+        let normalized = svg.replacingOccurrences(of: "currentColor", with: "#000")
+        if let data = normalized.data(using: .utf8), let source = NSImage(data: data) {
+            let target = NSSize(width: size, height: size)
+            return NSImage(size: target, flipped: false) { rect in
+                source.draw(in: rect)
+                color.setFill()
+                rect.fill(using: .sourceIn)
+                return true
+            }
+        }
         guard let elements = parseSVGString(svg) else { return nil }
         return SVGRenderer.render(elements: elements, size: size, strokeWidth: 2.0 * (size / 24.0), color: color)
     }
