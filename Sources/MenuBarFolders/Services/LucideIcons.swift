@@ -7,6 +7,37 @@ import AppKit
 
 enum LucideIcons {
     private static var cache: [String: NSImage] = [:]
+    /// Pasted SVGs, kept apart from the built-in icons because the key holds the whole markup and the
+    /// icon picker builds one per keystroke. A row that redraws on hover used to decode its SVG
+    /// again and hand SwiftUI a new image each time, which showed as a flash. A markup that does not
+    /// decode is remembered too, or each redraw would try it again. The images are shared, so callers
+    /// must not change their `size` or `isTemplate`. One entry is dropped when it grows past a few
+    /// dozen, never the whole cache, so the icons on screen keep their image while someone types.
+    private struct CustomKey: Hashable {
+        let kind: String
+        let size: CGFloat
+        let color: String
+        let svg: String
+    }
+    private static var customCache: [CustomKey: NSImage?] = [:]
+    /// Markup past this length is drawn without being kept: a megabyte of base64 would be hashed on
+    /// every lookup and held until it was evicted.
+    private static let largestCachedSVG = 20_000
+
+    private static func cachedCustom(_ key: CustomKey, make: () -> NSImage?) -> NSImage? {
+        guard key.svg.utf8.count <= largestCachedSVG else { return make() }
+        if let hit = customCache[key] { return hit }
+        let image = make()
+        if customCache.count >= 48, let victim = customCache.keys.first { customCache.removeValue(forKey: victim) }
+        customCache[key] = .some(image)
+        return image
+    }
+
+    /// Two colors that look the same share a key; dynamic colors are resolved to sRGB first.
+    private static func colorKey(_ color: NSColor) -> String {
+        guard let c = color.usingColorSpace(.sRGB) else { return color.description }
+        return "\(c.redComponent),\(c.greenComponent),\(c.blueComponent),\(c.alphaComponent)"
+    }
 
     static var allIconNames: [String] {
         icons.keys.sorted()
@@ -34,6 +65,10 @@ enum LucideIcons {
     }
 
     static func statusBarImageFromSVG(_ svg: String, size: CGFloat = 18) -> NSImage? {
+        cachedCustom(CustomKey(kind: "status", size: size, color: "", svg: svg)) { makeStatusBarImage(svg, size: size) }
+    }
+
+    private static func makeStatusBarImage(_ svg: String, size: CGFloat) -> NSImage? {
         let normalized = svg.replacingOccurrences(of: "currentColor", with: "#000")
         guard let data = normalized.data(using: .utf8),
               let image = NSImage(data: data) else { return nil }
@@ -47,6 +82,10 @@ enum LucideIcons {
     /// 24x24 grid, so a pasted SVG with a `viewBox`, `<use>`, `transform` or filled paths came out
     /// as a stray fragment. It stays as the fallback for markup the system cannot read.
     static func previewImageFromSVG(_ svg: String, size: CGFloat = 24, color: NSColor = .white) -> NSImage? {
+        cachedCustom(CustomKey(kind: "preview", size: size, color: colorKey(color), svg: svg)) { makePreviewImage(svg, size: size, color: color) }
+    }
+
+    private static func makePreviewImage(_ svg: String, size: CGFloat, color: NSColor) -> NSImage? {
         let normalized = svg.replacingOccurrences(of: "currentColor", with: "#000")
         if let data = normalized.data(using: .utf8), let source = NSImage(data: data) {
             let target = NSSize(width: size, height: size)

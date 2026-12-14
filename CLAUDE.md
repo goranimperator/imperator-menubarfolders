@@ -80,6 +80,10 @@ Full checklist:
 - NSStatusItem + MenuBarPanel, the app's own `NSPanel`, not `NSPopover`
 - HSplitView settings window (from imperator-dock-folder)
 - Lucide icons as SVG element strings → SVGRenderer → NSImage with isTemplate=true
+- Pasted SVGs are drawn by the system (`NSImage(data:)`), in the menu bar, the sidebar and the settings
+  header alike, and the images are cached in `LucideIcons.customCache`. Without the cache a row
+  that redraws on hover decoded the SVG again and flashed; the images are shared, so never mutate
+  their `size` or `isTemplate`
 - AppDiscovery scans with string-based contentsOfDirectory (Cryptex-safe for macOS Sequoia+) and
   carries a depth budget: `nil` for the four standard directories, `3` for a mounted external drive.
   The descent guard sits after the `.app` check, so a bundle at the limit is still collected.
