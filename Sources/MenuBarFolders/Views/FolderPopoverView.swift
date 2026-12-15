@@ -319,7 +319,7 @@ struct FolderPopoverView: View {
                 .resizable()
                 .frame(width: 40, height: 40)
                 .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-                .scaleEffect(isHovered ? 1.15 : 1.0)
+                .scaleEffect(isHovered ? 1.06 : 1.0)
             Text(app.displayName)
                 .font(.system(size: 10))
                 .lineLimit(1)
