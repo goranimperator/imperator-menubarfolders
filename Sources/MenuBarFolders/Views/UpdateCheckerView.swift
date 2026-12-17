@@ -23,7 +23,7 @@ struct UpdateCheckerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                BrandSwitch(title: "Check for updates", isOn: $checkForUpdates, tint: .gray)
+                BrandSwitch(title: "Check for updates", isOn: $checkForUpdates)
             }
             // On the switch row only. On the whole block it also covered Check
             // Now, which works with the switch off, under a tooltip that talks
