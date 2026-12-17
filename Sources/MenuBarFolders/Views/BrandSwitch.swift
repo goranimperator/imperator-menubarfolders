@@ -21,6 +21,9 @@ struct BrandSwitch: View {
     /// where something sits beside it, like the panel footer's Open at Login,
     /// whose panel height is computed for the full 24pt box.
     var bleed = true
+    /// The on-state colour. Brand red by default; the update row passes a neutral so
+    /// nothing about updates is red.
+    var tint: Color = AppColors.brand
 
     static let sideBearing: CGFloat = (54 - 54 * 0.55) / 2
     static let verticalBearing: CGFloat = (24 - 24 * 0.55) / 2
@@ -29,7 +32,7 @@ struct BrandSwitch: View {
         Toggle(title, isOn: $isOn)
             .toggleStyle(.switch)
             .scaleEffect(0.55)
-            .tint(AppColors.brand)
+            .tint(tint)
             .labelsHidden()
             .padding(.trailing, bleed ? -Self.sideBearing : 0)
             .padding(.vertical, bleed ? -Self.verticalBearing : 0)

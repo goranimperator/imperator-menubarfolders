@@ -13,7 +13,7 @@ import SwiftUI
 /// after; it is `@State`, so it lives only as long as the window does.
 ///
 /// A closed accordion would hide the one thing that has to be seen, so the header
-/// carries a brand dot while an update is available.
+/// carries a neutral dot while an update is available.
 struct SidebarSettingsView: View {
     private static let contentMargin: CGFloat = 20
     // The spacing is imperator-dock-folder's, number for number, so the two apps'
@@ -48,7 +48,7 @@ struct SidebarSettingsView: View {
                     SidebarActionLabel(systemImage: "gear", title: "Settings")
                     if let update = checker.available {
                         Circle()
-                            .fill(AppColors.brand)
+                            .fill(Color.primary)
                             .frame(width: 7, height: 7)
                             .help("Version \(update.version) is available")
                     }
