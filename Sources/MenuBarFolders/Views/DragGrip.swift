@@ -1,19 +1,14 @@
 import SwiftUI
 
-/// Lucide `grip-vertical`, two columns of three dots, at the left of a
-/// reorderable row. Same grip imperator-dock-folder and madrs-s use.
+/// Two columns of three dots, drawn in code, at the left of a reorderable row
+/// (brandbook 7.18). The same grip imperator-dock-folder draws.
 ///
-/// The sizes are half-points, not the 3.33pt and 1.67pt that Lucide's 24-unit
-/// box gives at 20pt. A fraction like that falls between device pixels, and each
-/// dot rounds by where it happens to land, so they come out visibly unequal.
-/// Half-points are exact at 2x.
+/// The sizes are half-points, not fractions like 3.33pt and 1.67pt. A fraction
+/// falls between device pixels, and each dot rounds by where it happens to land,
+/// so they come out visibly unequal. Half-points are exact at 2x.
 ///
-/// Drawn rather than added to LucideIcons, which feeds the folder icon picker
-/// and would offer it as something to pick.
-///
-/// Carries no colour of its own: the caller sets `foregroundStyle`, because what
-/// the grip should read as depends on whether its row is selected. See
-/// `DRAG-GRIP.md`.
+/// Carries no colour of its own: the caller sets `foregroundStyle`, `.secondary`
+/// (brandbook 7.18).
 struct DragGrip: View {
     private static let dot: CGFloat = 3.5
     private static let columnGap: CGFloat = 1.5

@@ -11,9 +11,8 @@ import SwiftUI
 /// whether the pointer is over its own bounds. It returns nil from hit testing,
 /// so it never takes a click.
 ///
-/// This is the settings window's route. The menu bar panel is a
-/// `.nonactivatingPanel`, which a monitor does not reach, so it overrides
-/// `scrollWheel(with:)` on the window instead. See `MenuBarPanel`.
+/// The settings window's grid and the menu bar panel both use it. The panel
+/// opens with the app active (brandbook 6.1), so the monitor sees its scrolls.
 final class ScrollWheelNSView: NSView {
     var onScrollEvent: ((NSEvent) -> Void)?
     private var monitor: Any?
@@ -51,18 +50,88 @@ struct ScrollWheelOverlay: NSViewRepresentable {
     }
 }
 
-/// The folder's apps as a paged grid, arranged the way an iPhone home screen is.
+/// Sees each press on the grid before SwiftUI does, through a local monitor, and
+/// never takes it: SwiftUI's own views still get every click.
 ///
-/// Hold an app (or press Arrange) and the grid starts arranging: every icon
-/// wiggles and shows its remove badge. Drag an icon and it lifts out from under
-/// the pointer while the others slide out of its way as it moves, so the drop
-/// only confirms what is already on screen. Holding it at a side edge turns the
-/// page. Done, Escape or a click on empty space stops arranging.
+/// A SwiftUI gesture on an icon cannot do this job. Measured on macOS 27.3: while a
+/// gesture on the icon holds the press, Apple's drag to reorder never starts in that
+/// press, not even once the gesture is masked off, so a hold that started arranging
+/// had to be let go before the app could be dragged. A monitor holds nothing, so the
+/// same press goes straight on into Apple's drag. The handler keeps a drag event from
+/// SwiftUI by returning true: before a hold has started arranging, a drag on an icon
+/// turns the page and must not reach the reorder.
+final class GridPressNSView: NSView {
+    enum Phase { case down, dragged, up }
+
+    var onPointer: ((Phase, CGPoint, TimeInterval) -> Bool)?
+    private var monitor: Any?
+    /// Whether the press under way started on this view.
+    private var tracking = false
+
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+        tracking = false
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            guard let self, let window = self.window, event.window === window else { return event }
+            let point = self.convert(event.locationInWindow, from: nil)
+            switch event.type {
+            case .leftMouseDown:
+                self.tracking = self.bounds.contains(point)
+                if self.tracking { _ = self.onPointer?(.down, point, event.timestamp) }
+            case .leftMouseDragged:
+                if self.tracking, self.onPointer?(.dragged, point, event.timestamp) == true { return nil }
+            case .leftMouseUp:
+                if self.tracking { _ = self.onPointer?(.up, point, event.timestamp) }
+                self.tracking = false
+            default:
+                break
+            }
+            return event
+        }
+    }
+}
+
+struct GridPressOverlay: NSViewRepresentable {
+    /// Gets the view, which spans the grid on screen, for turning grid points into
+    /// window coordinates.
+    let anchor: ViewAnchor
+    let onPointer: (GridPressNSView.Phase, CGPoint, TimeInterval) -> Bool
+
+    func makeNSView(context: Context) -> GridPressNSView {
+        let view = GridPressNSView()
+        view.onPointer = onPointer
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: GridPressNSView, context: Context) {
+        nsView.onPointer = onPointer
+    }
+}
+
+/// The folder's apps as a paged grid, arranged the way an iPhone home screen is
+/// (brandbook 7.18, arranging mode).
 ///
-/// The drag is a plain gesture over a hand-placed layout rather than
-/// onDrag/onDrop. A system drag session floats a translucent snapshot over the
-/// window and moves nothing until the drop, which is what made the grid feel
-/// broken: the icon you grabbed faded in place and its neighbours never moved.
+/// Hold an app or press Arrange and the grid starts arranging: every icon wiggles and
+/// shows its remove badge. While arranging, the icons reorder with Apple's own drag to
+/// reorder, `.reorderable()` on the icons and `.reorderContainer(for:)` on the grid:
+/// the icon you drag lifts, the others slide out of its way, and SwiftUI hands over
+/// the move once, on the drop. The hold that starts arranging goes straight on into
+/// that drag, without letting go (`GridPressNSView`). A drag held within 36pt of a
+/// side edge turns the page after 550ms and keeps turning while it stays there, so an
+/// app can go to another page. Done, Escape or a click on empty space stops arranging.
+///
+/// Every page sits side by side in one `PagedGridLayout`, so the whole folder is one
+/// list to SwiftUI, and a move to another page is an ordinary move.
 ///
 /// Ported from imperator-dock-folder 1.0.8's `AppGridCarousel`.
 struct AppGridCarousel: View {
@@ -82,94 +151,97 @@ struct AppGridCarousel: View {
     @State private var editingText = ""
     @FocusState private var isLabelFieldFocused: Bool
     @State private var swipe = PageSwipeAccumulator()
-
-    /// Display order as app ids. Follows `apps`, except while an icon is lifted,
-    /// when it is the live order the other icons slide into.
-    @State private var order: [String] = []
     @State private var press: Press?
-    @State private var lifted: Lifted?
-    @State private var longPressTask: Task<Void, Never>?
+    @State private var holdTask: Task<Void, Never>?
     @State private var edgeTask: Task<Void, Never>?
     @State private var edgeDirection = 0
     @State private var keyMonitor: Any?
+    @State private var anchor = ViewAnchor()
 
-    private static let space = "appGrid"
     /// Icons settling into slots: quick, with a little give at the end.
     private static let settle = Animation.spring(response: 0.32, dampingFraction: 0.78)
     private static let pageTurn = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.86)
-    /// Long enough that a click or a swipe never lifts an icon by accident.
-    private static let holdToLift: Duration = .milliseconds(380)
-    /// How long an icon has to rest at a side edge before the page turns.
+    /// Long enough that a click or a swipe never starts arranging by accident.
+    private static let holdToArrange: Duration = .milliseconds(380)
+    /// How long a drag has to rest at a side edge before the page turns.
     private static let edgeDwell: Duration = .milliseconds(550)
     private static let edgeWidth: CGFloat = 36
+    /// How far ahead a flick's speed carries a page swipe, so a quick flick turns the
+    /// page even if it did not travel far.
+    private static let flickProjection: CGFloat = 0.25
 
-    /// One pointer interaction on an icon, from mouse-down to mouse-up.
+    /// One press on an icon while not arranging, from mouse-down until it is let go or
+    /// starts arranging: held, it starts arranging; moved, it turns the page.
     private struct Press {
-        enum Phase {
-            /// Not arranging, not moved yet: becomes a lift if held, a page swipe if dragged.
-            case waiting
-            case swiping
-            /// Arranging, not moved yet: becomes a lift on the first move.
-            case armed
-            case lifted
-        }
         let id: String
-        var phase: Phase
-        var location: CGPoint
-    }
-
-    private struct Lifted {
-        let id: String
-        var location: CGPoint
-        /// Pointer minus icon centre at the moment of lifting, so the icon stays
-        /// where it was grabbed instead of jumping to centre on the pointer.
-        let grab: CGSize
-        let startOrder: [String]
-    }
-
-    private var orderedApps: [AppEntry] {
-        let byId = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var seen = Set<String>()
-        var result: [AppEntry] = []
-        for id in order {
-            if let app = byId[id], seen.insert(id).inserted { result.append(app) }
-        }
-        for app in apps where seen.insert(app.id).inserted { result.append(app) }
-        return result
+        let start: CGPoint
+        var isSwiping = false
+        var lastX: CGFloat
+        var lastTime: TimeInterval
+        /// Points per second along x, for the flick.
+        var velocity: CGFloat = 0
     }
 
     private var totalPages: Int {
-        pageCount(appCount: max(order.count, apps.count), itemsPerPage: itemsPerPage)
+        pageCount(appCount: apps.count, itemsPerPage: itemsPerPage)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 let metrics = GridMetrics(size: geo.size, columns: columns, itemsPerPage: itemsPerPage)
-                ZStack(alignment: .topLeading) {
-                    // The empty grid behaves like the wallpaper on an iPhone:
-                    // swiping it turns the page, clicking it stops arranging.
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if isArranging { endArranging() }
-                        }
-                        .gesture(
-                            DragGesture(minimumDistance: 6)
-                                .onChanged { value in
-                                    pageDragOffset = rubberBanded(value.translation.width, width: geo.size.width)
-                                }
-                                .onEnded { value in
-                                    finishPageSwipe(value, width: geo.size.width)
-                                }
-                        )
-
-                    ForEach(orderedApps) { app in
+                PagedGridLayout(metrics: metrics) {
+                    ForEach(apps) { app in
                         appCell(app, metrics: metrics)
                     }
+                    .reorderable()
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .coordinateSpace(name: Self.space)
+                .reorderContainer(for: AppEntry.self, isEnabled: isArranging) { difference in
+                    stopEdgeTurn()
+                    var next = apps
+                    difference.apply(to: &next)
+                    // Also for a drop back into its own slot: the icon glides there.
+                    DropLanding.target = landingPoint(of: difference.sources.first, in: next, metrics: metrics)
+                    guard next.map(\.id) != apps.map(\.id) else { return }
+                    onReorder(next)
+                }
+                // Where the drag is: held at a side edge, it turns the page. Entering the
+                // grid, it readies the drop's landing (`DropLanding`).
+                .onDropSessionUpdated { session in
+                    switch session.phase {
+                    case .entering:
+                        DropLanding.prepare(anchor.view?.window)
+                    case .ended, .dataTransferCompleted:
+                        DropLanding.target = nil
+                    default:
+                        break
+                    }
+                    updateEdgeTurn(session, metrics: metrics)
+                }
+                // The gaps between the icons behave like the wallpaper on an iPhone:
+                // a click there stops arranging, a drag turns the page. They are
+                // handled here because the reorder container covers the whole grid,
+                // so a view behind it never hears them. On an icon both are left to
+                // the icon and to Apple's reorder.
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .local) { location in
+                    if isArranging, !isOnIcon(location, metrics: metrics) { endArranging() }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            guard !isOnIcon(value.startLocation, metrics: metrics) else { return }
+                            pageDragOffset = rubberBanded(value.translation.width)
+                        }
+                        .onEnded { value in
+                            guard !isOnIcon(value.startLocation, metrics: metrics) else { return }
+                            finishPageSwipe(translation: value.translation.width,
+                                            predicted: value.predictedEndTranslation.width,
+                                            width: geo.size.width)
+                        }
+                )
+                .offset(x: pageDragOffset - CGFloat(currentPage) * metrics.size.width)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 .clipped()
                 .background(
                     ScrollWheelOverlay { event in
@@ -180,6 +252,11 @@ struct AppGridCarousel: View {
                         turnPage(by: direction)
                     }
                 )
+                .background(
+                    GridPressOverlay(anchor: anchor) { phase, point, time in
+                        pointer(phase, at: point, time: time, metrics: metrics)
+                    }
+                )
             }
 
             if totalPages > 1 {
@@ -187,12 +264,7 @@ struct AppGridCarousel: View {
                     .padding(.vertical, 12)
             }
         }
-        .onAppear { order = apps.map(\.id) }
-        .onChange(of: apps.map(\.id)) { _, ids in
-            // Adding, removing or committing a reorder lands here. While an icon
-            // is lifted the live order is the source of truth.
-            guard lifted == nil, ids != order else { return }
-            withAnimation(Self.settle) { order = ids }
+        .onChange(of: apps.count) { _, _ in
             currentPage = min(currentPage, totalPages - 1)
         }
         .onChange(of: itemsPerPage) { _, _ in
@@ -201,11 +273,12 @@ struct AppGridCarousel: View {
         .onChange(of: isArranging) { _, arranging in
             if arranging {
                 installKeyMonitor()
+                // The hold that started arranging is over: the next drag is Apple's.
+                stopInteraction()
             } else {
                 // A label field open when arranging ends would otherwise stay
-                // rendered on the icon, and `including: .subviews` would keep
-                // that one cell un-liftable until focus happened to move. Commit
-                // first, so pressing Done keeps what was typed.
+                // rendered on the icon. Commit first, so pressing Done keeps what
+                // was typed.
                 if let id = editingAppId, let app = apps.first(where: { $0.id == id }) {
                     commitLabel(for: app)
                 }
@@ -229,30 +302,19 @@ struct AppGridCarousel: View {
     // MARK: - Cells
 
     private func appCell(_ app: AppEntry, metrics: GridMetrics) -> some View {
-        let isLifted = lifted?.id == app.id
-        return cellContent(app, metrics: metrics, isLifted: isLifted)
-            .modifier(Wiggle(active: isArranging && !isLifted && !reduceMotion, seed: app.id))
+        cellContent(app, metrics: metrics)
+            .modifier(Wiggle(active: isArranging && !reduceMotion, seed: app.id))
             .frame(width: metrics.cellWidth, height: metrics.cellHeight)
             .contentShape(Rectangle())
-            .scaleEffect(isLifted ? 1.15 : 1)
-            .shadow(color: .black.opacity(isLifted ? 0.45 : 0), radius: isLifted ? 14 : 0, y: isLifted ? 8 : 0)
-            .position(position(of: app, metrics: metrics))
-            .zIndex(isLifted ? 1 : 0)
-            // Animates the lift and, on release, the glide from the pointer into
-            // the slot. While the icon is held it tracks the pointer unanimated.
-            .animation(Self.settle, value: isLifted)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-                    .onChanged { value in pointerChanged(on: app, value, metrics: metrics) }
-                    .onEnded { value in pointerEnded(on: app, value, metrics: metrics) },
-                including: editingAppId == app.id ? .subviews : .all
-            )
+            // No gesture of its own: a hold and a page swipe on an icon come from
+            // `GridPressNSView`, because a gesture here would hold the press and keep
+            // Apple's drag from starting in it.
             .accessibilityAction(named: "Move Left") { move(app, by: -1) }
             .accessibilityAction(named: "Move Right") { move(app, by: 1) }
             .transition(.scale(scale: 0.4).combined(with: .opacity))
     }
 
-    private func cellContent(_ app: AppEntry, metrics: GridMetrics, isLifted: Bool) -> some View {
+    private func cellContent(_ app: AppEntry, metrics: GridMetrics) -> some View {
         let iconSize = min(metrics.cellWidth * 0.55, metrics.cellHeight * 0.55)
 
         return VStack(spacing: 4) {
@@ -263,53 +325,50 @@ struct AppGridCarousel: View {
                 // Top left, overlapping the icon's corner, where iOS and iPadOS put
                 // it. The same place and offset as imperator-dock-folder.
                 .overlay(alignment: .topLeading) {
-                    if isArranging && !isLifted {
+                    if isArranging {
                         DeleteBadge { remove(app) }
                             .offset(x: -6, y: -6)
                             .transition(.scale(scale: 0.2).combined(with: .opacity))
                     }
                 }
 
-            Group {
-                if editingAppId == app.id {
-                    TextField("Label", text: $editingText, onCommit: {
-                        commitLabel(for: app)
-                        editingAppId = nil
-                    })
-                    .textFieldStyle(.roundedBorder)
-                    .font(.caption)
-                    .frame(maxWidth: metrics.cellWidth - 4)
-                    .focused($isLabelFieldFocused)
-                } else {
-                    HStack(spacing: 10) {
-                        Text(app.displayName)
-                            .font(.caption)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                            .contentShape(Rectangle())
-                            .onTapGesture(count: 2) {
-                                editingText = app.displayName
-                                editingAppId = app.id
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                    isLabelFieldFocused = true
-                                }
+            if editingAppId == app.id {
+                TextField("Label", text: $editingText, onCommit: {
+                    commitLabel(for: app)
+                    editingAppId = nil
+                })
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+                .frame(maxWidth: metrics.cellWidth - 4)
+                .focused($isLabelFieldFocused)
+            } else {
+                HStack(spacing: 10) {
+                    Text(app.displayName)
+                        .font(.caption)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            editingText = app.displayName
+                            editingAppId = app.id
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                isLabelFieldFocused = true
                             }
-
-                        if app.customName != nil {
-                            RevertLabelButton { onSetLabel(app, nil) }
                         }
-                    }
-                    .frame(maxWidth: metrics.cellWidth - 4)
-                }
 
-                if !app.exists {
-                    Text("Missing")
-                        .font(.caption2)
-                        .foregroundStyle(AppColors.brand)
+                    if app.customName != nil {
+                        RevertLabelButton { onSetLabel(app, nil) }
+                    }
                 }
+                .frame(maxWidth: metrics.cellWidth - 4)
             }
-            // The label stays behind while the icon is carried, as on an iPhone.
-            .opacity(isLifted ? 0 : 1)
+
+            if !app.exists {
+                // The book's error colour: brand red text is too dark to read here.
+                Text("Missing")
+                    .font(.caption)
+                    .foregroundStyle(AppColors.error)
+            }
         }
     }
 
@@ -318,158 +377,151 @@ struct AppGridCarousel: View {
         onSetLabel(app, trimmed.isEmpty || trimmed == app.name ? nil : trimmed)
     }
 
-    private func position(of app: AppEntry, metrics: GridMetrics) -> CGPoint {
-        if let lifted, lifted.id == app.id {
-            return CGPoint(x: lifted.location.x - lifted.grab.width, y: lifted.location.y - lifted.grab.height)
-        }
-        let index = order.firstIndex(of: app.id) ?? order.count
-        let page = index / itemsPerPage
-        var point = metrics.center(ofSlot: index % itemsPerPage)
-        point.x += CGFloat(page - currentPage) * metrics.size.width + pageDragOffset
-        return point
+    /// Whether a point in the grid's own space, every page side by side, falls on an
+    /// icon's cell rather than in a gap between them.
+    private func isOnIcon(_ point: CGPoint, metrics: GridMetrics) -> Bool {
+        app(at: point, metrics: metrics) != nil
     }
 
-    // MARK: - Pointer
+    /// Where an app moving to its place in `order` lands, as its cell's centre in window
+    /// coordinates, when that slot is on the page on screen (`DropLanding`).
+    private func landingPoint(of id: String?, in order: [AppEntry], metrics: GridMetrics) -> NSPoint? {
+        guard let id, let index = order.firstIndex(where: { $0.id == id }), let view = anchor.view,
+              index / metrics.itemsPerPage == currentPage else { return nil }
+        let slot = metrics.center(ofSlot: index % metrics.itemsPerPage)
+        return view.convert(NSPoint(x: slot.x + pageDragOffset, y: slot.y), to: nil)
+    }
 
-    private func pointerChanged(on app: AppEntry, _ value: DragGesture.Value, metrics: GridMetrics) {
-        if press?.id != app.id {
-            press = Press(id: app.id, phase: isArranging ? .armed : .waiting, location: value.location)
-            if !isArranging { scheduleLift(of: app, metrics: metrics) }
+    /// The app whose cell holds a point in the grid's own space, if any.
+    private func app(at point: CGPoint, metrics: GridMetrics) -> AppEntry? {
+        let page = Int((point.x / metrics.size.width).rounded(.down))
+        let first = page * metrics.itemsPerPage
+        guard page >= 0, first < apps.count else { return nil }
+        for index in first..<min(first + metrics.itemsPerPage, apps.count) {
+            let center = metrics.center(ofSlot: index % metrics.itemsPerPage)
+            let cell = CGRect(x: CGFloat(page) * metrics.size.width + center.x - metrics.cellWidth / 2,
+                              y: center.y - metrics.cellHeight / 2,
+                              width: metrics.cellWidth, height: metrics.cellHeight)
+            if cell.contains(point) { return apps[index] }
         }
-        guard var current = press else { return }
-        current.location = value.location
-        let moved = hypot(value.translation.width, value.translation.height)
+        return nil
+    }
 
-        switch current.phase {
-        case .waiting:
-            if moved > 6 {
-                cancelScheduledLift()
-                current.phase = .swiping
-                pageDragOffset = rubberBanded(value.translation.width, width: metrics.size.width)
+    // MARK: - Pointer, while not arranging
+
+    /// A press on the grid, from `GridPressNSView`, in the visible grid's space. Returns
+    /// true to keep a drag from SwiftUI: until a hold has started arranging, a drag on
+    /// an icon turns the page and must not reach Apple's reorder. Once arranging starts
+    /// the press is over here, and the rest of it is Apple's drag.
+    private func pointer(_ phase: GridPressNSView.Phase, at point: CGPoint, time: TimeInterval,
+                         metrics: GridMetrics) -> Bool {
+        switch phase {
+        case .down:
+            let inGrid = CGPoint(x: point.x + CGFloat(currentPage) * metrics.size.width - pageDragOffset, y: point.y)
+            // The name being renamed keeps its drags, so text can be selected in it.
+            guard !isArranging, let app = app(at: inGrid, metrics: metrics), app.id != editingAppId else {
+                cancelHold()
+                press = nil
+                return false
             }
-        case .swiping:
-            pageDragOffset = rubberBanded(value.translation.width, width: metrics.size.width)
-        case .armed:
-            if moved > 3 {
-                current.phase = .lifted
-                lift(app, at: value.startLocation, metrics: metrics)
-                moveLifted(to: value.location, metrics: metrics)
+            press = Press(id: app.id, start: point, lastX: point.x, lastTime: time)
+            scheduleArranging(for: app.id)
+            return false
+        case .dragged:
+            guard var current = press else { return false }
+            let translation = CGSize(width: point.x - current.start.x, height: point.y - current.start.y)
+            if !current.isSwiping, hypot(translation.width, translation.height) > 6 {
+                cancelHold()
+                current.isSwiping = true
             }
-        case .lifted:
-            moveLifted(to: value.location, metrics: metrics)
-        }
-        press = current
-    }
-
-    private func pointerEnded(on app: AppEntry, _ value: DragGesture.Value, metrics: GridMetrics) {
-        cancelScheduledLift()
-        guard let current = press, current.id == app.id else {
-            press = nil
-            return
-        }
-        press = nil
-        switch current.phase {
-        case .swiping:
-            finishPageSwipe(value, width: metrics.size.width)
-        case .lifted:
-            drop()
-        case .waiting, .armed:
-            break
-        }
-    }
-
-    /// Holding an app without moving starts arranging and picks that app up in
-    /// the same motion, so the drag that follows moves it.
-    private func scheduleLift(of app: AppEntry, metrics: GridMetrics) {
-        cancelScheduledLift()
-        longPressTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.holdToLift)
-            guard !Task.isCancelled, var current = press, current.id == app.id, current.phase == .waiting else { return }
-            withAnimation(.easeOut(duration: 0.2)) { isArranging = true }
-            current.phase = .lifted
+            if time > current.lastTime {
+                let instant = (point.x - current.lastX) / CGFloat(time - current.lastTime)
+                current.velocity = current.velocity * 0.5 + instant * 0.5
+            }
+            current.lastX = point.x
+            current.lastTime = time
+            if current.isSwiping {
+                pageDragOffset = rubberBanded(translation.width)
+            }
             press = current
-            lift(app, at: current.location, metrics: metrics)
+            return true
+        case .up:
+            cancelHold()
+            defer { press = nil }
+            guard let current = press, current.isSwiping else { return false }
+            let translation = point.x - current.start.x
+            // A pointer that came to rest before it was let go has no flick left.
+            let velocity = time - current.lastTime > 0.05 ? 0 : current.velocity
+            finishPageSwipe(translation: translation,
+                            predicted: translation + velocity * Self.flickProjection,
+                            width: metrics.size.width)
+            return false
         }
     }
 
-    private func cancelScheduledLift() {
-        longPressTask?.cancel()
-        longPressTask = nil
+    /// Holding an app without moving starts arranging (brandbook 7.18), and the same
+    /// press goes on as Apple's drag: ending the press here lets its next drag event
+    /// through to the reorder.
+    private func scheduleArranging(for id: String) {
+        cancelHold()
+        holdTask = Task { @MainActor in
+            try? await Task.sleep(for: Self.holdToArrange)
+            guard !Task.isCancelled, let current = press, current.id == id, !current.isSwiping else { return }
+            haptic(.levelChange)
+            press = nil
+            withAnimation(.easeOut(duration: 0.2)) { isArranging = true }
+        }
     }
 
-    private func lift(_ app: AppEntry, at location: CGPoint, metrics: GridMetrics) {
-        let center = position(of: app, metrics: metrics)
-        lifted = Lifted(
-            id: app.id,
-            location: location,
-            grab: CGSize(width: location.x - center.x, height: location.y - center.y),
-            startOrder: order
-        )
-        haptic(.levelChange)
+    private func cancelHold() {
+        holdTask?.cancel()
+        holdTask = nil
     }
 
-    private func moveLifted(to location: CGPoint, metrics: GridMetrics) {
-        guard var current = lifted else { return }
-        current.location = location
-        lifted = current
+    // MARK: - Page turn during a drag
 
-        let center = CGPoint(x: location.x - current.grab.width, y: location.y - current.grab.height)
-        let target = min(currentPage * itemsPerPage + metrics.slot(nearest: center), order.count - 1)
-        if let from = order.firstIndex(of: current.id), from != target {
-            withAnimation(Self.settle) {
-                order.remove(at: from)
-                order.insert(current.id, at: target)
+    /// A drag held within `edgeWidth` of a side edge turns the page after `edgeDwell`,
+    /// and keeps turning while it stays there. The session's location is in the grid's
+    /// own space, which runs across every page; the page on screen starts at
+    /// `currentPage` widths.
+    private func updateEdgeTurn(_ session: DropSession, metrics: GridMetrics) {
+        switch session.phase {
+        case .entering, .active:
+            let x = session.location.x - CGFloat(currentPage) * metrics.size.width
+            if x < Self.edgeWidth {
+                setEdgeTurn(-1)
+            } else if x > metrics.size.width - Self.edgeWidth {
+                setEdgeTurn(1)
+            } else {
+                setEdgeTurn(0)
             }
-            haptic(.alignment)
+        default:
+            stopEdgeTurn()
         }
-        updateEdgeTurn(iconCenter: center, metrics: metrics)
     }
 
-    /// An icon held at a side edge turns the page after a short rest, and keeps
-    /// turning while it stays there.
-    private func updateEdgeTurn(iconCenter: CGPoint, metrics: GridMetrics) {
-        let direction: Int
-        if iconCenter.x < Self.edgeWidth {
-            direction = -1
-        } else if iconCenter.x > metrics.size.width - Self.edgeWidth {
-            direction = 1
-        } else {
-            direction = 0
-        }
-
+    private func setEdgeTurn(_ direction: Int) {
         guard direction != 0, (0..<totalPages).contains(currentPage + direction) else {
-            edgeTask?.cancel()
-            edgeTask = nil
-            edgeDirection = 0
+            stopEdgeTurn()
             return
         }
         if edgeTask != nil && edgeDirection == direction { return }
-
         edgeTask?.cancel()
         edgeDirection = direction
         edgeTask = Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.edgeDwell)
-                guard !Task.isCancelled, let current = lifted,
-                      (0..<totalPages).contains(currentPage + direction) else { return }
+                guard !Task.isCancelled, (0..<totalPages).contains(currentPage + direction) else { return }
                 withAnimation(Self.pageTurn) { currentPage += direction }
                 haptic(.generic)
-                // Re-target on the new page; the pointer has not moved.
-                moveLifted(to: current.location, metrics: metrics)
             }
         }
     }
 
-    private func drop() {
+    private func stopEdgeTurn() {
         edgeTask?.cancel()
         edgeTask = nil
         edgeDirection = 0
-        guard let current = lifted else { return }
-        withAnimation(Self.settle) { lifted = nil }
-        if order != current.startOrder {
-            let byId = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            onReorder(order.compactMap { byId[$0] })
-        }
     }
 
     private func remove(_ app: AppEntry) {
@@ -477,28 +529,23 @@ struct AppGridCarousel: View {
         withAnimation(Self.settle) { onRemove(app) }
     }
 
-    /// Keyboard and VoiceOver path, since the pointer is the only other way in.
+    /// Keyboard and VoiceOver path, since the pointer is the only other way in. The
+    /// grid follows the app to its page.
     private func move(_ app: AppEntry, by step: Int) {
-        guard let from = order.firstIndex(of: app.id) else { return }
-        let to = min(max(from + step, 0), order.count - 1)
+        var next = apps
+        guard let from = next.firstIndex(where: { $0.id == app.id }) else { return }
+        let to = min(max(from + step, 0), next.count - 1)
         guard to != from else { return }
-        withAnimation(Self.settle) {
-            order.remove(at: from)
-            order.insert(app.id, at: to)
-        }
-        let byId = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        onReorder(order.compactMap { byId[$0] })
+        next.insert(next.remove(at: from), at: to)
+        withAnimation(Self.settle) { onReorder(next) }
+        withAnimation(Self.pageTurn) { currentPage = to / max(1, itemsPerPage) }
     }
 
-    /// Ends whatever the pointer is doing. A lifted icon is dropped where it is,
-    /// so its move is kept rather than thrown away.
+    /// Ends whatever the pointer is doing.
     private func stopInteraction() {
-        cancelScheduledLift()
-        if lifted != nil { drop() }
+        cancelHold()
         press = nil
-        edgeTask?.cancel()
-        edgeTask = nil
-        edgeDirection = 0
+        stopEdgeTurn()
     }
 
     private func endArranging() {
@@ -514,12 +561,10 @@ struct AppGridCarousel: View {
         withAnimation(Self.pageTurn) { currentPage = target }
     }
 
-    private func finishPageSwipe(_ value: DragGesture.Value, width: CGFloat) {
+    private func finishPageSwipe(translation: CGFloat, predicted: CGFloat, width: CGFloat) {
         let threshold = width * 0.2
         // A quick flick turns the page even if it did not travel far.
-        let travel = abs(value.predictedEndTranslation.width) > abs(value.translation.width)
-            ? value.predictedEndTranslation.width
-            : value.translation.width
+        let travel = abs(predicted) > abs(translation) ? predicted : translation
         withAnimation(Self.pageTurn) {
             if travel < -threshold && currentPage < totalPages - 1 {
                 currentPage += 1
@@ -532,7 +577,7 @@ struct AppGridCarousel: View {
 
     /// Past the first or last page the grid follows the pointer at a third of the
     /// distance, so it gives without pretending there is more.
-    private func rubberBanded(_ translation: CGFloat, width: CGFloat) -> CGFloat {
+    private func rubberBanded(_ translation: CGFloat) -> CGFloat {
         let pastStart = currentPage == 0 && translation > 0
         let pastEnd = currentPage >= totalPages - 1 && translation < 0
         return pastStart || pastEnd ? translation / 3 : translation
@@ -575,6 +620,31 @@ struct AppGridCarousel: View {
     }
 }
 
+/// Every page of the grid side by side: item i goes on page i / itemsPerPage, in the
+/// slot `GridMetrics` gives it there. One layout for every page keeps the folder one
+/// list to SwiftUI's reorder, so moving an app to another page is an ordinary move.
+private nonisolated struct PagedGridLayout: Layout {
+    let metrics: GridMetrics
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let pages = pageCount(appCount: subviews.count, itemsPerPage: metrics.itemsPerPage)
+        return CGSize(width: CGFloat(pages) * metrics.size.width, height: metrics.size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cell = ProposedViewSize(width: metrics.cellWidth, height: metrics.cellHeight)
+        for (index, subview) in subviews.enumerated() {
+            let page = index / metrics.itemsPerPage
+            let slot = metrics.center(ofSlot: index % metrics.itemsPerPage)
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(page) * metrics.size.width + slot.x, y: bounds.minY + slot.y),
+                anchor: .center,
+                proposal: cell
+            )
+        }
+    }
+}
+
 /// The arranging wiggle. Driven by a timeline rather than a repeating animation:
 /// a `repeatForever` animation leaks into every other change made in the same
 /// transaction, and would have set the icons' slide into slots wobbling too.
@@ -602,7 +672,6 @@ private struct Wiggle: ViewModifier {
 
 struct DeleteBadge: View {
     let action: () -> Void
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -613,29 +682,25 @@ struct DeleteBadge: View {
             Image(systemName: "minus.circle.fill")
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(Color.black.opacity(0.8), Color(white: 0.78))
-                .scaleEffect(isHovered ? 1.2 : 1.0)
-                .animation(.easeOut(duration: 0.15), value: isHovered)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(PressedButtonStyle())
         .help("Remove from folder")
-        .onHover { hovering in isHovered = hovering }
     }
 }
 
 struct RevertLabelButton: View {
     let action: () -> Void
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.system(size: 10))
+            // Imperator EQ's reset icon (Goran, 2026-12-20), at the 10pt the symbol had.
+            Image(nsImage: ResetIcon.image)
+                .renderingMode(.template)
+                .resizable()
+                .frame(width: 10, height: 10)
                 .foregroundStyle(.secondary)
-                .opacity(isHovered ? 0.4 : 1.0)
-                .animation(.easeOut(duration: 0.15), value: isHovered)
         }
-        .buttonStyle(.borderless)
-        .onHover { isHovered = $0 }
+        .buttonStyle(PressedButtonStyle())
         .help("Use the app's own name")
     }
 }

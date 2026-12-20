@@ -19,8 +19,7 @@
 
 ## Requirements
 
-Requires macOS 14 or later, Apple silicon. Built and tested on macOS 27 only. Older versions are
-expected to work but have not been verified.
+Requires macOS 27.3 or later, on Apple silicon. Built and tested on macOS 27.3.
 
 Install at your own risk. The app is not notarized and carries no Apple Developer signature, so
 macOS cannot vouch for it. It is provided as is, with no warranty, under the
@@ -52,7 +51,7 @@ settings window opens on its own.
 The app requests no Accessibility, Input Monitoring, or Automation grants, and declares no
 `NSUsage` keys. It reads `/Applications`, `/System/Applications`, `~/Applications` and
 `/Applications/Xcode.app/Contents/Applications` to list what is installed, reads mounted external
-drives when **Scan drives for apps** is on, and launches apps through `NSWorkspace`. **Choose App…**
+drives when **Scan drives for apps** is on, and launches apps through `NSWorkspace`. **Choose**
 in the app picker opens the standard `NSOpenPanel`, so an app anywhere else on disk is reached by
 the file dialog rather than by a wider scan.
 
@@ -72,19 +71,19 @@ The settings window is where folders are built:
 | Control | What it does |
 |---------|--------------|
 | Add Folder | Create a folder |
-| Folder icon | Open the icon picker: 138 Lucide icons, searchable, or paste your own SVG |
-| Name field | Rename the folder; the name is also the menu bar icon's tooltip |
-| Icon | Size of the folder's menu bar icon: 18, 16, 15, 14 or 12 pt |
+| Folder icon | Open the icon picker: 138 SF Symbols, searchable, or paste your own SVG |
+| Double-click the folder name | Rename the folder; the name is also the menu bar icon's tooltip |
+| Icon | Size of the folder's menu bar icon: any size from 12 to 22 pt, 18 by default |
 | Per row | 2 to 6 apps per row in the panel |
 | Per page | How many apps one page holds before the grid pages sideways |
 | Arrange | Wiggle the icons so they can be moved and removed; holding an app does the same |
 | Add Apps | Pick from everything installed; apps marked **Menu bar app** declare `LSUIElement` |
-| Choose App… | Pick an app anywhere on disk, for anything the scan does not reach |
+| Choose | Pick an app anywhere on disk, for anything the scan does not reach |
 | Scan drives for apps | Look for apps on mounted external drives, with one switch per drive under it |
 | Check for updates | Ask GitHub once a day for a newer release; **Check Now** asks straight away |
 | Double-click an app | Give it a custom label |
 | Eye | Hide a folder from the menu bar, or bring it back |
-| Drag | Reorder folders in the sidebar, or apps in the grid: the row or icon lifts and the rest slide out of its way. The menu bar icons follow the sidebar order |
+| Drag | Reorder folders in the sidebar, or, while arranging, apps in the grid: the row or icon lifts and the rest slide out of its way. The menu bar icons follow the sidebar order |
 
 The panel sizes itself from one page rather than from the whole folder, so a folder of forty apps
 opens the same height as a folder of nine and pages sideways for the rest. A folder with fewer apps
@@ -92,9 +91,9 @@ than a page holds is only as tall as it needs. If the page shape asks for more h
 display has below the menu bar, the panel holds fewer apps per page and makes more pages, rather
 than growing past the screen and cutting off its own footer.
 
-The sidebar ends in a **Settings** section that folds open and shut: Scan drives for apps, Check
-for updates and Open at Login. It starts shut every time and opens without animation. While an
-update is waiting it shows a red dot beside its name, so shut does not hide it.
+The sidebar ends in a **Settings** section that folds open and shut: Scan drives for apps, Open
+at Login and Check for updates. It starts shut every time and opens without animation. While an
+update is waiting it shows a white dot beside its name, so shut does not hide it.
 
 **Scan drives for apps** is in the Settings section of the sidebar and is on by default. The four
 standard app directories are walked in full; a mounted external drive is walked three levels deep,
@@ -102,7 +101,7 @@ which reaches an app on the disk itself, in a folder on it, and one below that. 
 because a drive is a whole filesystem, and a Time Machine store is skipped outright. Each mounted
 drive gets its own switch under the master one, keyed by the name Finder shows, so turning a drive
 off survives unplugging it. Anything deeper than the cap, on a network share, or on a drive you
-switched off is reached with **Choose App…** in the app picker.
+switched off is reached with **Choose** in the app picker.
 
 **Check for updates** is in the same Settings section and is on by default. Once a day
 the app asks GitHub for the latest published release and compares its tag with its own version,
@@ -157,12 +156,15 @@ make run
 make clean
 ```
 
-The build passes `-platform_version macos 14.0 <installed SDK>` to the linker. AppKit decides which
+The build passes `-platform_version macos 27.3 <installed SDK>` to the linker. AppKit decides which
 generation of a control to draw from the `sdk` field in the binary's `LC_BUILD_VERSION`, and SwiftPM
 stamps that field from `platforms:` rather than from the SDK it compiled against, so without the flag
-the app reports `sdk 14.0` and draws macOS 14 era switches on macOS 27. Raising `platforms:` would
-fix the stamp but make the deployment target the minimum, so the flag sets the two independently:
-`minos 14.0`, `sdk` whatever is installed.
+the app would report `sdk 27.3` whatever SDK built it. The flag sets the two independently:
+`minos 27.3`, `sdk` whatever is installed.
+
+The minimum macOS is written in three places: `platforms:` in `Package.swift`,
+`LSMinimumSystemVersion` in `Info.plist` and `MIN_MACOS` in the `Makefile`. The build stops if they
+disagree. After linking it checks that the binary is arm64 only, with `minos 27.3`.
 
 Signing uses the self-signed `Imperator Dev` identity by default. It has to be a stable identity
 rather than ad-hoc: the login item registration is keyed to the bundle's designated requirement, and
@@ -188,9 +190,14 @@ release with the zip attached:
 make release VERSION=x.y.z
 ```
 
-Requires the [GitHub CLI](https://cli.github.com) (`brew install gh`, then `gh auth login`). The
-working tree must be clean. Tags are plain semver (`v1.0.0`); the release title carries the app
-name. `CFBundleVersion` is set from `git rev-list --count HEAD` and is never edited by hand.
+Requires the [GitHub CLI](https://cli.github.com) (`brew install gh`, then `gh auth login`). Write
+the release notes in `release-notes.md` and commit them first: the release publishes that file as
+its notes. It stops on a dirty working tree, an untracked file in `Sources` or `Resources`, a branch
+other than `main`, a version that is not newer than the newest tag, or a tag that already exists.
+Tags are `v` plus a plain `x.y.z` or `x.y.z.w` version (`v1.0.0`); the release title carries the app
+name. `CFBundleVersion` is set from `git rev-list --count HEAD`, plus one for the release commit, and
+is never edited by hand. The `release` target is in `imperator.mk`, the part every Imperator app
+shares.
 
 ## Layout
 
@@ -207,42 +214,54 @@ name. `CFBundleVersion` is set from `git rev-list --count HEAD` and is never edi
 | `Sources/MenuBarFolders/Services/AppDiscovery.swift` | Scans the app directories and external drives, reads `LSUIElement` |
 | `Sources/MenuBarFolders/Services/GridPaging.swift` | Page arithmetic and the scroll plumbing, with no views in it |
 | `Sources/MenuBarFolders/Services/UpdateChecker.swift` | The daily release check and the one notification per version |
-| `Sources/MenuBarFolders/Services/LucideIcons.swift` | 138 icons as SVG element data, cached as `NSImage` |
+| `Sources/MenuBarFolders/Services/FolderIcons.swift` | The 138 SF Symbols in the picker's order, the symbol each earlier icon name became, and pasted SVGs, cached as `NSImage` |
 | `Sources/MenuBarFolders/Services/SVGRenderer.swift` | SVG elements and path data to `NSBezierPath` |
 | `Sources/MenuBarFolders/Views/AboutPanel.swift` | Brand book §10 About panel, `NSPanel` 300x260pt |
-| `Sources/MenuBarFolders/Views/AppGridCarousel.swift` | The paged app grid: arranging, swiping, remove badges |
+| `Sources/MenuBarFolders/Views/AppGridCarousel.swift` | The paged app grid: arranging, swiping, remove badges, and the press monitor behind the hold |
 | `Sources/MenuBarFolders/Views/BrandSwitch.swift` | The sidebar switch: stock, brand tint, drawn edge on the margin |
 | `Sources/MenuBarFolders/Views/DragGrip.swift` | The two-column dot grip on reorderable rows |
+| `Sources/MenuBarFolders/Views/DropLanding.swift` | Glides a dropped app into its slot, by giving the drag image the slot's frame through SwiftUI's private drop view |
 | `Sources/MenuBarFolders/Views/ExternalDrivesView.swift` | The drive scan switches, in the Settings section |
+| `Sources/MenuBarFolders/Views/LaunchAtLogin.swift` | Open at Login: one shared value read from macOS, and its switch in the panel footer and in the sidebar |
+| `Sources/MenuBarFolders/Views/PressedButtonStyle.swift` | The plain button: no hover state, 0.7 opacity only while pressed |
+| `Sources/MenuBarFolders/Views/ReorderDifference+Apply.swift` | Applies the move of a drag to reorder to a list, Apple's example |
+| `Sources/MenuBarFolders/Views/ResetIcon.swift` | Imperator EQ's reset icon, drawn in code, on the button that gives an app back its own name |
 | `Sources/MenuBarFolders/Views/SidebarActionLabel.swift` | The icon and title of the sidebar's action rows, one width and one gap for all |
-| `Sources/MenuBarFolders/Views/SidebarSettingsView.swift` | The Settings section: one folding header over the drive scan, the update check and Open at Login |
+| `Sources/MenuBarFolders/Views/SidebarSettingsView.swift` | The Settings section: one folding header over the drive scan, Open at Login and the update check |
 | `Sources/MenuBarFolders/Views/UpdateCheckerView.swift` | The update switch, status and Check Now |
 | `Sources/MenuBarFolders/Views/` | SwiftUI: settings window, pickers, panel content |
 | `Resources/` | `Info.plist`, app icon and the README screenshots |
+| `imperator.mk` | `make release`, the part every Imperator app shares |
+| `release-notes.md` | The notes for the next GitHub release |
+| `GATES.md` | The gate ledger of the 2026-12-20 brand book pass |
 
 The menu bar panel is drawn by `MenuBarPanel`, an `NSPanel`, rather than by `NSPopover`. macOS 27
 draws its own menu bar panels as plain rounded rectangles with no arrow and no open or close
 animation, and `NSPopover` draws neither that shape nor that corner and exposes no radius to set.
-The measurements behind the corner, and why the constant is set higher than the corner it draws,
-are in `MenuBarPanel.swift`.
+`MenuBarPanel` is the class in section 6.1 of the Imperator brand book: a 16.75pt corner with a
+continuous curve, the corner of macOS 27.3's own menu bar panels, and a top edge that sits on the
+menu bar's bottom edge.
 
-The sidebar places its rows by hand in a `ScrollView` and reorders with a plain `DragGesture`
-rather than with `List` and `.onMove`. On macOS a List reorders through a system drag session: a
-translucent copy of the row follows the pointer and an insertion line marks the target, while the
-rows themselves stay put until the drop. Here the row lifts and the others slide into place around
-it, and the new order is written once, on release. SwiftUI's own `reorderable()` does this natively
-but needs macOS 27, which would drop everyone from 14 to 26.
+The sidebar reorders with SwiftUI's own drag to reorder, `.reorderable()` on the rows and
+`.reorderContainer(for:)` around them, rather than with `List` and `.onMove`. On macOS a List
+reorders through a system drag session: a translucent copy of the row follows the pointer and an
+insertion line marks the target, while the rows themselves stay put until the drop. Here the row
+lifts and the others slide out of its way, and the new order is written once, on the drop. The
+**Move Up** and **Move Down** accessibility actions move a row without a pointer.
 
 The app grid works the same way, arranged as an iPhone home screen is. Holding an app, or pressing
-Arrange, starts arranging: the icons wiggle, remove badges appear, the held icon lifts out from
-under the pointer and the others slide out of its way, and holding it at a side edge turns the page.
+Arrange, starts arranging: the icons wiggle and remove badges appear. A held app can be dragged on
+at once, without letting go. Drag an icon and it lifts, the others slide out of its way, and
+holding it at a side edge turns the page. Let go and it glides into its slot. Every page sits side
+by side in one layout, so a move to another page is an ordinary move. **Done**, Escape or a click
+between the icons stops arranging, and the **Move Left** and **Move Right** accessibility actions
+move an app without a pointer.
 The grid and the menu bar panel page sideways three ways: a two-finger swipe on a trackpad, a
 mouse wheel, or clicking and dragging the grid to the side. The sidebar does not page; it scrolls.
 A trackpad reports a whole gesture, so a page turn is a horizontal swipe and vertical scrolling is
 left alone; a plain wheel reports none of that and gets its own rule, two detents on whichever axis
-it has. The settings window reads those
-scrolls through a local monitor; the menu bar panel cannot, because it never makes the app
-frontmost, so it overrides `scrollWheel(with:)` on the window instead.
+it has. The settings window and the menu bar panel read those scrolls through the same local
+monitor: the app is made active when the panel opens, so the monitor sees the panel's scrolls too.
 
 Swift 6 language mode with `defaultIsolation(MainActor.self)`: everything is on the main actor
 unless it is marked `nonisolated`, and the compiler rejects data races instead of warning. The app
@@ -255,9 +274,11 @@ status items are the entire interface. `MenuBarManager` keys each status item's 
 folder UUID with `objc_setAssociatedObject`, because `NSStatusBarButton` carries no user data of its
 own.
 
-Because SwiftPM does not compile asset catalogs, menu bar icons cannot ship as image assets. They
-are stored as SVG element strings, parsed at runtime, and rendered into template `NSImage`s so macOS
-tints them for light and dark menu bars.
+The folder icons are Apple's SF Symbols, drawn by the system into template `NSImage`s so macOS
+tints them for light and dark menu bars. Each symbol's drawn part is measured and fitted into the
+24-unit box the earlier icons sat in, so a symbol fills the menu bar as they did. A folder saved
+with one of the earlier icons is read as the symbol that replaced it. A pasted SVG is drawn by the
+system too; `SVGRenderer` draws its preview only when the system cannot read the markup.
 
 `AppDiscovery` lists apps with the string-based `contentsOfDirectory(atPath:)` and then resolves
 symlinks, because on macOS Sequoia and later some system apps are Cryptex symlinks that the
@@ -265,12 +286,6 @@ URL-based API skips. Its walk carries a depth budget rather than a flat listing:
 standard directories, which are small and known, and 3 for a mounted drive, which is a whole
 filesystem. The guard that stops the descent sits after the `.app` check, so a bundle sitting
 exactly at the limit is still collected.
-
-## Third-party
-
-Icon path data is derived from [Lucide](https://lucide.dev), used under the ISC license. Portions of
-Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright is held by
-Lucide Contributors 2022.
 
 ## License
 

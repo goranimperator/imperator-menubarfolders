@@ -53,18 +53,19 @@ struct AppPickerView: View {
             Divider()
 
             HStack {
+                // Action buttons sit at the trailing edge, as in the panel footer.
+                Spacer()
+
                 // The scan is a heuristic and never complete: it stops at the depth cap,
                 // skips drives the user switched off, and never looks at network shares.
                 // The file dialog reaches an app anywhere.
                 Button(action: chooseAppFromDisk) {
-                    Label("Choose App…", systemImage: "folder")
+                    Label("Choose", systemImage: "folder")
                 }
                 // main.swift forces the system accent to the brand red, so a stock
                 // button's label and glyph would come out red. Same reason the detail
                 // header puts its controls back on the neutral.
                 .tint(.primary)
-
-                Spacer()
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
@@ -83,9 +84,11 @@ struct AppPickerView: View {
     private var content: some View {
         if isScanning {
             VStack(spacing: 12) {
+                // Brandbook 7.12.
                 ProgressView()
-                    .controlSize(.small)
-                    .tint(AppColors.brand)
+                    .progressViewStyle(.circular)
+                    .scaleEffect(0.7)
+                    .tint(.white)
                 Text("Looking for apps")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
@@ -100,9 +103,10 @@ struct AppPickerView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Text("Use Choose App… to pick one from anywhere on disk.")
+                // Brandbook 7.11: help text is .caption .secondary, never .tertiary.
+                Text("Use Choose to pick one from anywhere on disk.")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 24)
@@ -145,8 +149,10 @@ struct AppPickerView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
             } else if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(AppColors.brand)
+                // A plain checkmark in the text's own colour (Goran, 2026-12-20).
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
             }
         }
         .padding(.vertical, 2)

@@ -10,6 +10,10 @@ import SwiftUI
 @Observable
 final class FolderStore {
     var folders: [MenuBarFolder] = []
+    /// The folder the settings window should show next: set by a panel's Settings
+    /// button, taken (and cleared) by the window, so the same folder can be asked
+    /// for twice in a row.
+    var folderToShowInSettings: UUID?
 
     private let storageURL: URL
 

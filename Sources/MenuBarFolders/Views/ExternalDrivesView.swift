@@ -40,9 +40,7 @@ struct ExternalDrivesView: View {
     @ViewBuilder
     private func row(title: String, isOn: Binding<Bool>) -> some View {
         HStack(spacing: 6) {
-            // Full opacity, unlike LaunchAtLoginToggle in the footer: this sits above
-            // the folder list, where a row dimmed at rest reads as disabled. The
-            // secondary foreground is what keeps it quieter than the folders below.
+            // The secondary foreground keeps it quieter than the folders below.
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -53,6 +51,7 @@ struct ExternalDrivesView: View {
 
             BrandSwitch(title: title, isOn: isOn)
         }
+        .frame(height: 16)   // the switch keeps a 24pt layout height (7.2)
     }
 
     private var scanBinding: Binding<Bool> {

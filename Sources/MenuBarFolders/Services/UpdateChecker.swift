@@ -71,9 +71,6 @@ final class UpdateChecker: NSObject {
         try await URLSession.shared.data(for: $0)
     }
 
-    /// True while the hourly tick is scheduled. Read by the probe.
-    var isScheduled: Bool { timer != nil }
-
     /// `UNUserNotificationCenter.current()` raises when the process is not a
     /// bundled app, so a bare `swift run` or `.build/release/...` launch used to
     /// terminate in `applicationDidFinishLaunching`. Without a bundle the check

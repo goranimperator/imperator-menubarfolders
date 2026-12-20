@@ -3,30 +3,6 @@ import AppKit
 // The paging arithmetic and the scroll plumbing the grid is built on, kept apart
 // from the views so it can be compiled and exercised on its own.
 
-/// Carries scroll events from a panel's `scrollWheel(with:)` override into the
-/// SwiftUI content hosted inside it.
-///
-/// The settings window uses `ScrollWheelOverlay` and a local monitor instead.
-/// The menu bar panel cannot: it is a `.nonactivatingPanel`, so the app is not
-/// frontmost while it is open and the monitor never sees the event. The window
-/// override does, because the panel is this app's own window.
-@MainActor
-final class PanelScrollRelay {
-    /// Called with -1 for a page back and 1 for a page forward, once per
-    /// gesture. The accumulator lives here rather than in the view so nothing
-    /// mutates view state from a closure the view stored outside its own body.
-    var onPageStep: ((Int) -> Void)?
-    private var swipe = PageSwipeAccumulator()
-
-    init() {}
-
-    func handle(_ event: NSEvent) {
-        let direction = swipe.direction(for: event)
-        guard direction != 0 else { return }
-        onPageStep?(direction)
-    }
-}
-
 /// Turns a scroll into one page change per gesture, from a trackpad or a mouse.
 ///
 /// The two differ enough to need separate rules. A trackpad reports a gesture:
@@ -102,7 +78,7 @@ struct PageSwipeAccumulator {
 }
 
 /// Where each slot of a page sits, and which slot a point falls in.
-struct GridMetrics {
+nonisolated struct GridMetrics {
     static let spacing: CGFloat = 12
     static let horizontalPadding: CGFloat = 24
     /// Breathing room above and below the grid inside its page.
@@ -139,17 +115,6 @@ struct GridMetrics {
         )
     }
 
-    func slot(nearest point: CGPoint) -> Int {
-        let col = Int(((point.x - Self.horizontalPadding) / (cellWidth + Self.spacing)).rounded(.down))
-        let row = Int(((point.y - top) / (cellHeight + Self.spacing)).rounded(.down))
-        let raw = min(max(row, 0), rows - 1) * columns + min(max(col, 0), columns - 1)
-        // A page's rows can hold more than the page does: 4 per row and 9 per
-        // page is 3 rows, which is 12 slots for 9 apps. Dropping an icon in one
-        // of those 3 phantom slots used to name an index on the next page, so
-        // the icon jumped off the page it was dropped on.
-        return min(raw, itemsPerPage - 1)
-    }
-
     /// How many slots fit in `availableHeight` at this column count, so a panel
     /// never asks for a page taller than the screen can show.
     static func slotsThatFit(availableHeight: CGFloat, columns: Int,
@@ -165,6 +130,6 @@ struct GridMetrics {
 }
 
 /// How many pages a given number of apps needs.
-func pageCount(appCount: Int, itemsPerPage: Int) -> Int {
+nonisolated func pageCount(appCount: Int, itemsPerPage: Int) -> Int {
     max(1, Int(ceil(Double(max(appCount, 0)) / Double(max(1, itemsPerPage)))))
 }

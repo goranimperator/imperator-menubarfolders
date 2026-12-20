@@ -13,9 +13,10 @@ struct IconPickerView: View {
     private let columns = Array(repeating: GridItem(.fixed(44), spacing: 6), count: 8)
 
     private var filteredIcons: [String] {
-        if searchText.isEmpty { return LucideIcons.allIconNames }
-        return LucideIcons.allIconNames.filter {
-            $0.localizedCaseInsensitiveContains(searchText)
+        if searchText.isEmpty { return FolderIcons.symbols }
+        // A symbol is found by its own name or by the name it had before the move.
+        return FolderIcons.symbols.filter { symbol in
+            FolderIcons.searchTerms(for: symbol).contains { $0.localizedCaseInsensitiveContains(searchText) }
         }
     }
 
@@ -33,6 +34,9 @@ struct IconPickerView: View {
             }
         }
         .frame(width: 420, height: 480)
+        // Escape closes the sheet, as Cancel would (brandbook 7.17): the choice is
+        // already saved, so there is nothing to undo.
+        .onExitCommand { dismiss() }
     }
 
     @ViewBuilder
@@ -42,28 +46,18 @@ struct IconPickerView: View {
                 .font(.headline)
             Spacer()
             if onPasteSVG != nil {
-                Button(action: { showPasteSVG.toggle(); svgText = ""; svgPreview = nil; svgError = false }) {
-                    Text(showPasteSVG ? "Choose Icon" : "Paste SVG")
-                        .font(.system(size: 12, weight: .medium))
+                // Brandbook 7.17: a sheet's other actions are .bordered.
+                Button(showPasteSVG ? "Choose Icon" : "Paste SVG") {
+                    showPasteSVG.toggle(); svgText = ""; svgPreview = nil; svgError = false
                 }
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(AppColors.brand, lineWidth: 1.5)
-                )
+                .buttonStyle(.bordered)
             }
-            Button(action: { dismiss() }) {
-                Text("Done")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white)
-            }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(AppColors.brand)
-            .cornerRadius(6)
+            // The sheet's default action, Return, while no pasted icon is waiting to
+            // be used; Escape closes it too.
+            Button("Done") { dismiss() }
+                .buttonStyle(.borderedProminent)
+                .tint(AppColors.brand)
+                .keyboardShortcut(svgPreview == nil ? .defaultAction : nil)
         }
         .padding()
     }
@@ -98,18 +92,9 @@ struct IconPickerView: View {
     @ViewBuilder
     private var pasteSVGView: some View {
         VStack(spacing: 16) {
-            HStack(spacing: 0) {
-                Text("Paste SVG from ")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                Text("Lucide Icons")
-                    .font(.system(size: 13))
-                    .foregroundStyle(AppColors.brand)
-                    .underline()
-                    .onTapGesture {
-                        NSWorkspace.shared.open(URL(string: "https://lucide.dev/icons/")!)
-                    }
-            }
+            Text("Paste the markup of an SVG icon")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $svgText)
@@ -127,11 +112,12 @@ struct IconPickerView: View {
                 }
             }
             .background(Color(NSColor.textBackgroundColor).opacity(0.12))
+            // Brandbook 13: a text input's corner is 8pt.
             .overlay(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(Color.white.opacity(0.3), lineWidth: 1)
             )
-            .cornerRadius(6)
+            .cornerRadius(8)
             .frame(maxHeight: .infinity)
             .onChange(of: svgText) { _, newValue in
                 validateSVG(newValue)
@@ -149,24 +135,19 @@ struct IconPickerView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button(action: {
+                    // The default action while a pasted icon is waiting (7.17).
+                    Button("Use This Icon") {
                         onPasteSVG?(svgText.trimmingCharacters(in: .whitespacesAndNewlines))
                         dismiss()
-                    }) {
-                        Text("Use This Icon")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.white)
                     }
-                    .buttonStyle(.borderless)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(AppColors.brand)
-                    .cornerRadius(6)
+                    .buttonStyle(.borderedProminent)
+                    .tint(AppColors.brand)
+                    .keyboardShortcut(.defaultAction)
                 }
             } else if svgError && !svgText.isEmpty {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(AppColors.error)
                     Text("Could not parse SVG")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -184,7 +165,7 @@ struct IconPickerView: View {
             svgError = !trimmed.isEmpty
             return
         }
-        if let img = LucideIcons.previewImageFromSVG(trimmed, size: 40) {
+        if let img = FolderIcons.previewImageFromSVG(trimmed, size: 40) {
             svgPreview = img
             svgError = false
         } else {
@@ -199,7 +180,7 @@ struct IconPickerView: View {
         Button(action: {
             selectedIconName = name
         }) {
-            if let img = LucideIcons.previewImage(named: name, size: 20) {
+            if let img = FolderIcons.previewImage(named: name, size: 20) {
                 Image(nsImage: img)
                     .frame(width: 40, height: 40)
                     .background(

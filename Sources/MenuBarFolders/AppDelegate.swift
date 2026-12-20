@@ -97,7 +97,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AboutPanel.show()
     }
 
-    func showSettingsWindow() {
+    /// Opens the settings window, showing `folderID` when a folder's panel asked for it.
+    func showSettingsWindow(showing folderID: UUID? = nil) {
+        if let folderID { store.folderToShowInSettings = folderID }
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -115,9 +117,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         window.title = "Imperator MenuBarFolders"
         window.contentView = NSHostingView(rootView: contentView)
+        // Centred first, then the saved frame on top of it: centring after the
+        // autosave name moved the window back to the middle on every open (20.7).
+        window.center()
         window.setFrameAutosaveName("SettingsWindow")
         window.isReleasedWhenClosed = false
-        window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 

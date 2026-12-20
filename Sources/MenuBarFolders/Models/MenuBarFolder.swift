@@ -6,9 +6,10 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
     /// maths divide by zero and trap, on every launch that touched the folder.
     static let columnRange = 2...6
     static let itemsPerPageRange = 2...30
-    /// The menu bar glyph sizes the Icon dropdown offers, in points. 18 is the size every folder had
-    /// before the choice existed.
-    static let iconSizes = [18, 16, 15, 14, 12]
+    /// The menu bar glyph sizes the Icon dropdown offers, in points: every size from 12 to 22,
+    /// largest first (Goran, 2026-12-20). 22 is the height of the status item button, and
+    /// 18 is the size every folder had before the choice existed.
+    static let iconSizes = Array((12...22).reversed())
     static let defaultIconSize = 18
 
     static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
@@ -56,7 +57,8 @@ struct MenuBarFolder: Identifiable, Codable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        iconName = try container.decode(String.self, forKey: .iconName)
+        // A folder saved with a Lucide name is given the SF Symbol that replaced it.
+        iconName = FolderIcons.symbolName(for: try container.decode(String.self, forKey: .iconName))
         customSVG = try container.decodeIfPresent(String.self, forKey: .customSVG)
         apps = try container.decode([AppEntry].self, forKey: .apps)
         order = try container.decode(Int.self, forKey: .order)

@@ -4,14 +4,10 @@ import PackageDescription
 
 let package = Package(
     name: "MenuBarFolders",
-    // Stays at macOS 14. The repo is public and the README promises 14 or later, so
-    // raising this to 27 would lock out every machine below it. SwiftPM stamps
-    // LC_BUILD_VERSION's sdk field from this value rather than from the SDK it compiled
-    // against, which is what left the binary drawing macOS 14 era controls; the Makefile
-    // passes -platform_version to stamp sdk 27.0 while keeping minos 14.0.
-    platforms: [
-        .macOS(.v14)
-    ],
+    // The app requires macOS 27.3, as every Imperator app does, on Apple silicon only.
+    // The SDK stamp that decides which generation of AppKit controls gets drawn is
+    // applied by the Makefile through -Xlinker -platform_version.
+    platforms: [.macOS("27.3")],
     targets: [
         .executableTarget(
             name: "MenuBarFolders",

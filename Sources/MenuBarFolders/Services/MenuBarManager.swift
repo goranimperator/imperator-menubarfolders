@@ -108,19 +108,27 @@ class MenuBarManager: NSObject {
         showPopover(for: folderID, relativeTo: sender)
     }
 
+    /// The height a panel can have under `button`: from its top edge, the status item
+    /// window's bottom (brandbook 6.1), down to the bottom of the visible screen, less
+    /// a margin.
+    private static func roomBelowMenuBar(for button: NSStatusBarButton) -> CGFloat {
+        guard let window = button.window,
+              let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return .greatestFiniteMagnitude }
+        return window.frame.minY - visible.minY - screenMargin
+    }
+
+    private static let screenMargin: CGFloat = 8
+
     private func showPopover(for folderID: UUID, relativeTo button: NSStatusBarButton) {
         guard let folder = store.folders.first(where: { $0.id == folderID }) else { return }
 
         let cols = folder.columnsPerRow
         // A page is rigid and nothing scrolls inside it, so a tall page shape on
         // a short display would make the panel taller than the room under the
-        // menu bar and the clamp in `show` would then crop the header and the
-        // footer, taking Quit and Settings with them. Reduce what a page holds
-        // instead: fewer apps per page, more pages, everything still reachable.
-        let room = MenuBarPanel.roomBelowMenuBar(
-            buttonMinY: button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)).minY } ?? 0,
-            screen: button.window?.screen ?? NSScreen.main
-        )
+        // menu bar, and its header and footer, Quit and Settings with them, would
+        // run off the screen. Reduce what a page holds instead: fewer apps per
+        // page, more pages, everything still reachable.
+        let room = Self.roomBelowMenuBar(for: button)
         let fitting = FolderPopoverView.slotsThatFit(
             availableHeight: FolderPopoverView.availableGridHeight(totalAvailable: room),
             columns: cols
@@ -129,20 +137,19 @@ class MenuBarManager: NSObject {
         let gridHeight = FolderPopoverView.calculateGridHeight(appCount: folder.apps.count, columns: cols, itemsPerPage: perPage)
         let totalHeight = FolderPopoverView.calculateTotalHeight(appCount: folder.apps.count, columns: cols, itemsPerPage: perPage)
         let totalWidth = FolderPopoverView.calculateWidth(columns: cols)
-        let scrollRelay = PanelScrollRelay()
 
         let popoverView = FolderPopoverView(
             folder: folder,
             itemsPerPage: perPage,
             gridHeight: gridHeight,
-            scrollEvents: scrollRelay,
             onOpenApp: { [weak self] app in
                 self?.closePopover(for: folderID)
                 NSWorkspace.shared.open(app.url)
             },
             onOpenSettings: { [weak self] in
                 self?.closePopover(for: folderID)
-                self?.appDelegate?.showSettingsWindow()
+                // The settings window opens on the folder whose panel this is.
+                self?.appDelegate?.showSettingsWindow(showing: folderID)
             },
             onShowAbout: { [weak self] in
                 self?.closePopover(for: folderID)
@@ -153,15 +160,15 @@ class MenuBarManager: NSObject {
             }
         )
         // A MenuBarPanel rather than an NSPopover. macOS 27 draws its own menu
-        // bar panels as plain rounded rectangles: a 17.50 pt corner, no arrow
-        // and no animation, measured off Control Centre's Wi-Fi panel. An
-        // NSPopover draws none of that and exposes none of it for adjustment.
+        // bar panels as plain rounded rectangles with no arrow and no animation,
+        // and the book's class draws the same: a 16.75pt continuous corner, its
+        // top edge on the menu bar (brandbook 6.1). An NSPopover draws none of
+        // that and exposes none of it for adjustment.
         //
         // It also brings the dismissal this app used to hand-write: the panel's
         // own monitor leaves the status item's click to the button's action, so
         // the toggle no longer races a panel that closed itself first.
         let panel = MenuBarPanel(content: popoverView, width: totalWidth)
-        panel.onScrollWheel = { event in scrollRelay.handle(event) }
         // The grid's height is calculated, not measured: the rows are laid out
         // by hand and a fitting size a point short opens the panel clipped.
         panel.contentHeight = { totalHeight }

@@ -74,13 +74,23 @@ struct AboutView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            // Brandbook 10.3: .secondary, never .tertiary at this size.
             Text(copyright)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
 
-            Link("goranimperator.com", destination: URL(string: "https://www.goranimperator.com")!)
-                .font(.caption)
-                .foregroundStyle(AppColors.brand)
+            // A Button rather than a Link: brandbook 10.3, www.goranimperator.com in
+            // .secondary, the colour of the version above it, never brand red, and no
+            // hover state: no underline, no cursor (7.1).
+            Button {
+                NSWorkspace.shared.open(URL(string: "https://www.goranimperator.com")!)
+            } label: {
+                Text("www.goranimperator.com")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(PressedButtonStyle())
+            .help("Open www.goranimperator.com")
 
             Spacer()
         }

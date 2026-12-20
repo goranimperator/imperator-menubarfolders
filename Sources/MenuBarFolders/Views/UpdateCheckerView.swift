@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// Check for updates, in the settings window sidebar between the drive scan and
-/// Open at Login. Two lines: the switch, then what the last check found and the
-/// Check Now button.
+/// Check for updates, last in the settings window sidebar, after the drive scan and
+/// Open at Login (brandbook 6.4's order). Two lines: the switch, then what the last
+/// check found and the Check Now button.
 ///
 /// The row repeats the drive scan's shape: caption label, the shared switch, the
-/// 20pt margin. The buttons are plain text rather than stock `Button`s because
-/// main.swift forces the accent to the brand red, so a stock button's label would
-/// come out red where every other control in this column is grey.
+/// 20pt margin. The buttons are plain text in `PressedButtonStyle` (brandbook 7.1),
+/// full strength, dimmed only while pressed.
 struct UpdateCheckerView: View {
     @State private var checker = UpdateChecker.shared
     @AppStorage(UpdateChecker.enabledKey) private var checkForUpdates = true
@@ -25,15 +24,18 @@ struct UpdateCheckerView: View {
                 Spacer(minLength: 4)
                 BrandSwitch(title: "Check for updates", isOn: $checkForUpdates)
             }
+            .frame(height: 16)   // the switch keeps a 24pt layout height (7.2)
             // On the switch row only. On the whole block it also covered Check
             // Now, which works with the switch off, under a tooltip that talks
             // about a daily check that is not running.
-            .help("Once a day the app asks GitHub for the latest release and compares it with this version. Nothing is sent but the app's name and version. Installing an update is up to you.")
+            .help("Check GitHub once a day for a newer version")
 
             HStack(spacing: 8) {
+                // Brandbook 3.2: small text is .caption, never .caption2, and never
+                // .tertiary at that size.
                 Text(statusText)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
                 Spacer(minLength: 4)
                 if let update = checker.available {
@@ -56,10 +58,9 @@ struct UpdateCheckerView: View {
     private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.caption)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressedButtonStyle())
     }
 
     private var statusText: String {

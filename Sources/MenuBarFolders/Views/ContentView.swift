@@ -4,7 +4,6 @@ struct ContentView: View {
     @Environment(FolderStore.self) private var store
     @State private var selectedFolder: MenuBarFolder?
     @State private var showNewFolderSheet = false
-    @State private var addFolderHovered = false
 
     var body: some View {
         HSplitView {
@@ -23,12 +22,21 @@ struct ContentView: View {
                 }
             }
         }
+        // A folder's panel asked for its folder: show it, then clear the request.
+        .onAppear(perform: showRequestedFolder)
+        .onChange(of: store.folderToShowInSettings) { _, _ in showRequestedFolder() }
         .onChange(of: store.folders) { _, newFolders in
             if let sel = selectedFolder,
                !newFolders.contains(where: { $0.id == sel.id }) {
                 selectedFolder = newFolders.first
             }
         }
+    }
+
+    private func showRequestedFolder() {
+        guard let id = store.folderToShowInSettings else { return }
+        store.folderToShowInSettings = nil
+        if let folder = store.folders.first(where: { $0.id == id }) { selectedFolder = folder }
     }
 
     @ViewBuilder
@@ -39,9 +47,11 @@ struct ContentView: View {
             // at launch is the only other word of it, and every create and rename afterwards
             // would look as if it worked and be gone at the next launch.
             if store.savingBlocked {
+                // The book's error colour and small size (brandbook 2, 3.2): brand red
+                // text is too dark to read on this window.
                 Text("Changes are not being saved. folders.json could not be read.")
-                    .font(.caption2)
-                    .foregroundStyle(AppColors.brand)
+                    .font(.caption)
+                    .foregroundStyle(AppColors.error)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,13 +64,9 @@ struct ContentView: View {
 
             HStack {
                 Button(action: { showNewFolderSheet = true }) {
-                    SidebarActionLabel(systemImage: "plus.circle.fill", title: "Add Folder")
-                        .opacity(addFolderHovered ? 1.0 : 0.7)
+                    SidebarActionLabel(systemImage: "folder.badge.plus", title: "Add Folder")
                 }
-                .buttonStyle(.borderless)
-                .onHover { h in
-                    withAnimation(.easeInOut(duration: 0.1)) { addFolderHovered = h }
-                }
+                .buttonStyle(PressedButtonStyle())
                 Spacer()
             }
             .padding(.horizontal, 20)
@@ -119,14 +125,15 @@ struct NewFolderSheet: View {
 
             HStack(spacing: 12) {
                 Button(action: { showIconPicker = true }) {
-                    if let img = LucideIcons.previewImage(named: iconName, size: 24) {
+                    if let img = FolderIcons.previewImage(named: iconName, size: 24) {
                         Image(nsImage: img)
                             .frame(width: 36, height: 36)
-                            .background(Color.primary.opacity(0.05))
+                            .background(AppColors.tileFill)
                             .cornerRadius(8)
                     }
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(PressedButtonStyle())
+                .help("Change icon")
 
                 TextField("Folder name", text: $name)
                     .textFieldStyle(.roundedBorder)

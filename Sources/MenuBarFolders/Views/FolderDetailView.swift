@@ -12,12 +12,7 @@ struct FolderDetailView: View {
     @State private var showAppPicker = false
     @State private var showIconPicker = false
     @FocusState private var nameFieldFocused: Bool
-    @State private var iconButtonHovered = false
     @State private var isArranging = false
-
-    /// Brand book: the same hover fill the rows in Imperator DefaultBrowser use,
-    /// so a hoverable surface reads the same across the apps.
-    private static let hoverFill = AppColors.brand.opacity(0.1)
 
     /// The one horizontal inset for every row in this pane: the header, the grid
     /// bar and the grid. Left to each view's own default they drifted a few
@@ -62,18 +57,17 @@ struct FolderDetailView: View {
     @ViewBuilder
     private var header: some View {
         HStack(spacing: 12) {
-            // The icon is the control that opens the picker, but at rest it looks
-            // like a label. The hover fill is what says it can be clicked.
+            // The icon is the control that opens the picker. Its tile is what says it
+            // can be clicked; nothing changes under the pointer (brandbook 7.1).
             Button(action: { showIconPicker = true }) {
                 if let img = folderPreviewIcon(folder, size: 28) {
                     Image(nsImage: img)
                         .frame(width: 44, height: 44)
-                        .background(iconButtonHovered ? Self.hoverFill : Color.primary.opacity(0.05))
+                        .background(AppColors.tileFill)
                         .cornerRadius(10)
                 }
             }
-            .buttonStyle(.borderless)
-            .onHover { iconButtonHovered = $0 }
+            .buttonStyle(PressedButtonStyle())
             .help("Change icon")
 
             if isEditingName {
@@ -83,7 +77,8 @@ struct FolderDetailView: View {
                 .focused($nameFieldFocused)
                 .onAppear {
                     editingName = folder.name
-                    nameFieldFocused = true
+                    // Brandbook 19: focus after a short delay, once the field exists.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { nameFieldFocused = true }
                 }
                 // Clicking anywhere else commits too. It used to commit only on Return, so
                 // clicking away left the field open with the old name stored.
@@ -95,7 +90,8 @@ struct FolderDetailView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .onTapGesture {
+                    // Brandbook 19: a double click edits the name in place.
+                    .onTapGesture(count: 2) {
                         editingName = folder.name
                         editingFolderID = folder.id
                         isEditingName = true
@@ -241,7 +237,8 @@ struct FolderDetailView: View {
     }
 
     /// The page shape at a glance: filled cells are the slots one page holds,
-    /// empty ones the rest of the last row.
+    /// empty ones the rest of the last row. The filled cells are the window's tile grey,
+    /// the empty ones left clear, never brand red (brandbook 7.5).
     private var gridPreview: some View {
         let cols = folder.columnsPerRow
         let rows = Int(ceil(Double(folder.itemsPerPage) / Double(cols)))
@@ -252,8 +249,8 @@ struct FolderDetailView: View {
                         let index = row * cols + col
                         RoundedRectangle(cornerRadius: 1.5)
                             .fill(index < folder.itemsPerPage
-                                  ? AppColors.brand.opacity(0.5)
-                                  : Color.secondary.opacity(0.15))
+                                  ? AppColors.tileFill
+                                  : Color.clear)
                             .frame(width: 8, height: 8)
                     }
                 }

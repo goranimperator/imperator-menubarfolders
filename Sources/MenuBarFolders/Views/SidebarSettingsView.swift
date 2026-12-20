@@ -6,7 +6,7 @@ import SwiftUI
 /// An accordion rather than three rows always on show. They are set once and left
 /// alone, and together they took more of the sidebar than the folder list they sit
 /// under. The header copies the Add Folder row above it: same 13pt label, same
-/// 20pt margin, same hover from 0.7 to 1.0.
+/// 20pt margin, and like it no hover (brandbook 7.1).
 ///
 /// Always starts closed, every launch. The open state used to be remembered, so
 /// folding it open once to look at something put it back open on every launch
@@ -30,7 +30,6 @@ struct SidebarSettingsView: View {
     private static let contentBottom: CGFloat = 12
 
     @State private var isExpanded: Bool
-    @State private var headerHovered = false
     @State private var checker = UpdateChecker.shared
 
     /// `startsExpanded` exists so a render can show the open state without a
@@ -59,27 +58,24 @@ struct SidebarSettingsView: View {
                         .foregroundColor(.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
-                .opacity(headerHovered ? 1.0 : 0.7)
                 .padding(.horizontal, Self.contentMargin)
                 .padding(.top, Self.headerGap)
                 .padding(.bottom, isExpanded ? Self.headerGapOpen : Self.headerGap)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .onHover { h in
-                withAnimation(.easeInOut(duration: 0.1)) { headerHovered = h }
-            }
+            .buttonStyle(PressedButtonStyle())
             .accessibilityValue(isExpanded ? "expanded" : "collapsed")
 
             if isExpanded {
                 // No dividers in here. With one above and below each row, every
                 // setting sat in its own bordered band; as one group under the
                 // header they read as what they are, a list of settings.
+                // Brandbook 6.4's order: the app's own setting, then Open at Login,
+                // then Updates last.
                 VStack(alignment: .leading, spacing: Self.rowGap) {
                     ExternalDrivesView()
+                    LaunchAtLoginRow()
                     UpdateCheckerView()
-                    // Last in the sidebar, as the footer of it.
-                    LaunchAtLoginToggle(layout: .spread)
                 }
                 .padding(.horizontal, Self.contentMargin)
                 .padding(.bottom, Self.contentBottom)

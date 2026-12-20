@@ -7,16 +7,13 @@ struct FolderPopoverView: View {
     /// the view draws always match the height the panel was given.
     let itemsPerPage: Int
     let gridHeight: CGFloat
-    /// Fed by `MenuBarPanel.onScrollWheel`. A `.nonactivatingPanel` does not
-    /// deliver scrolls to a local monitor the way the settings window does, so
-    /// the panel overrides `scrollWheel(with:)` and hands the event here.
-    let scrollEvents: PanelScrollRelay
     let onOpenApp: (AppEntry) -> Void
     let onOpenSettings: () -> Void
     let onShowAbout: () -> Void
     let onQuit: () -> Void
 
     @State private var hoveredApp: String?
+    @State private var swipe = PageSwipeAccumulator()
     @State private var currentPage = 0
     @State private var pageDragOffset: CGFloat = 0
     /// Set once a press has travelled far enough to be a swipe rather than a
@@ -30,19 +27,21 @@ struct FolderPopoverView: View {
     private static let widthPerColumn: CGFloat = 80
     private static let cellHeight: CGFloat = 68
     private static let gridSpacing: CGFloat = 12
-    private static let gridPadding: CGFloat = 28
+    /// Brandbook 4.1: the grid's band is 16pt at the sides and 12pt above and below.
+    private static let gridPaddingH: CGFloat = 32
+    private static let gridPaddingV: CGFloat = 24
     static let headerHeight: CGFloat = 40
-    // Tall enough for the login toggle plus the footer's vertical padding (10 + 10). The
-    // macOS 27 switch claims 54x24pt in layout; scaleEffect shrinks the drawing, not the
-    // space, so the toggle is 24pt tall here no matter what it looks like.
-    static let footerHeight: CGFloat = 44
-    /// No cap any more. A page holds exactly `itemsPerPage` slots and nothing
-    /// scrolls inside it, so capping the height would hide rows with no way to
-    /// reach them. `MenuBarPanel.show` clamps the finished panel to the screen,
-    /// which is the only limit left.
+    // The login toggle's row, held to 16pt (brandbook 7.2), plus the footer's 12pt
+    // above and below (9.2).
+    static let footerHeight: CGFloat = 40
+    /// No cap. A page holds exactly `itemsPerPage` slots and nothing scrolls inside
+    /// it, so capping the height would hide rows with no way to reach them.
+    /// `MenuBarManager` fits the page to the room under the menu bar instead.
     // The empty state draws an icon and two lines of text where the grid would be.
     // Returning 0 for it would size the popover to header + footer alone and clip it.
-    private static let emptyStateHeight: CGFloat = 126
+    // Brandbook 7.11's empty state measures 130pt (NSHostingView's fitting size);
+    // the 3pt over it is the margin the old constant kept over its measured 123.
+    private static let emptyStateHeight: CGFloat = 133
     /// The dots under the grid: the 7pt circle plus 9pt above and below it.
     private static let pageIndicatorHeight: CGFloat = 25
 
@@ -54,7 +53,7 @@ struct FolderPopoverView: View {
         guard appCount > 0 else { return emptyStateHeight }
         let onOnePage = min(appCount, itemsPerPage)
         let rowCount = Int(ceil(Double(onOnePage) / Double(columns)))
-        var height = CGFloat(rowCount) * cellHeight + CGFloat(max(rowCount - 1, 0)) * gridSpacing + gridPadding
+        var height = CGFloat(rowCount) * cellHeight + CGFloat(max(rowCount - 1, 0)) * gridSpacing + gridPaddingV
         if pageCount(appCount: appCount, itemsPerPage: itemsPerPage) > 1 {
             height += pageIndicatorHeight
         }
@@ -69,7 +68,7 @@ struct FolderPopoverView: View {
     private static let footerMinWidth: CGFloat = 340
 
     static func calculateWidth(columns: Int) -> CGFloat {
-        max(CGFloat(columns) * widthPerColumn + gridPadding, footerMinWidth)
+        max(CGFloat(columns) * widthPerColumn + gridPaddingH, footerMinWidth)
     }
 
     /// How many apps a page can hold in `availableHeight`, so a tall page shape
@@ -77,7 +76,7 @@ struct FolderPopoverView: View {
     /// what the screen shows and crop its own header and footer.
     static func slotsThatFit(availableHeight: CGFloat, columns: Int) -> Int {
         GridMetrics.slotsThatFit(availableHeight: availableHeight, columns: columns,
-                                 cellHeight: cellHeight, padding: gridPadding)
+                                 cellHeight: cellHeight, padding: gridPaddingV)
     }
 
     /// What is left for the grid once the header, the footer and the two
@@ -113,16 +112,18 @@ struct FolderPopoverView: View {
             Divider()
 
             if folder.apps.isEmpty {
+                // Brandbook 7.11: a 36pt symbol, the message in .subheadline and the
+                // hint in .caption, both .secondary (never .tertiary at that size).
                 VStack(spacing: 8) {
-                    Image(systemName: "plus.app")
-                        .font(.system(size: 28))
+                    Image(systemName: "app.dashed")
+                        .font(.system(size: 36))
                         .foregroundStyle(.tertiary)
                     Text("No apps yet")
-                        .font(.system(size: 12))
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text("Open Settings to add apps")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
@@ -138,37 +139,54 @@ struct FolderPopoverView: View {
 
                 Spacer()
 
-                HoverButton(action: onOpenSettings) {
+                Button(action: onOpenSettings) {
                     HStack(spacing: 4) {
                         Image(systemName: "gear")
                         Text("Settings")
                     }
                     .font(.caption)
                 }
+                .buttonStyle(PressedButtonStyle())
 
                 // Brand book §10.1: About sits next to Quit in the footer. It closes the
                 // popover first, because .applicationDefined would otherwise leave it
                 // hanging open behind the panel.
-                HoverButton(action: onShowAbout) {
+                Button(action: onShowAbout) {
                     Text("About")
                         .font(.caption)
                 }
+                .buttonStyle(PressedButtonStyle())
                 .help("About Imperator MenuBarFolders")
 
-                HoverButton(action: onQuit) {
+                Button(action: onQuit) {
                     Text("Quit")
                         .font(.caption)
                 }
+                .buttonStyle(PressedButtonStyle())
             }
+            // Brandbook 9.2: the footer band is 16pt at the sides and 12pt above and below.
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 12)
         }
         .frame(width: FolderPopoverView.calculateWidth(columns: folder.columnsPerRow))
         // Brandbook 6.1: the tint over the panel's material, the same one every
         // other Imperator menu bar panel paints. MenuBarPanel lays down the
-        // system's `.popover` material and rounds itself at 17.5pt, so nothing
-        // here clips or fills a second time.
+        // system's `.popover` material and rounds itself at 16.75pt, continuous,
+        // so nothing here clips or fills a second time.
         .background(AppColors.popoverBackground)
+        // A trackpad or wheel scroll anywhere on the panel turns the page, through the
+        // same local monitor the settings window uses: the panel opens with the app
+        // active (brandbook 6.1), so the monitor sees its scrolls.
+        .background(
+            ScrollWheelOverlay { event in
+                var accumulator = swipe
+                let step = accumulator.direction(for: event)
+                swipe = accumulator
+                let target = currentPage + step
+                guard step != 0, (0..<totalPages).contains(target) else { return }
+                withAnimation(Self.pageTurn) { currentPage = target }
+            }
+        )
     }
 
     private var totalPages: Int {
@@ -215,7 +233,8 @@ struct FolderPopoverView: View {
                                 appCell(app)
                             }
                         }
-                        .padding(14)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                         .frame(width: width)
                         .frame(maxHeight: .infinity, alignment: .topLeading)
                     }
@@ -246,17 +265,6 @@ struct FolderPopoverView: View {
                 .padding(.vertical, 9)
             }
         }
-        .onAppear {
-            // The panel is rebuilt on every open, so `folder` here is always the
-            // one the panel was sized from; `currentPage` is @State, so the
-            // closure reads and writes the live value rather than a snapshot.
-            scrollEvents.onPageStep = { step in
-                let target = currentPage + step
-                guard (0..<totalPages).contains(target) else { return }
-                withAnimation(Self.pageTurn) { currentPage = target }
-            }
-        }
-        .onDisappear { scrollEvents.onPageStep = nil }
     }
 
     /// Click and drag sideways, the way the pages move under a finger on a
@@ -269,7 +277,7 @@ struct FolderPopoverView: View {
                     isSwiping = true
                 }
                 guard isSwiping else { return }
-                pageDragOffset = rubberBanded(value.translation.width, width: width)
+                pageDragOffset = rubberBanded(value.translation.width)
             }
             .onEnded { value in
                 guard isSwiping else { return }
@@ -299,7 +307,7 @@ struct FolderPopoverView: View {
 
     /// Past the first or last page the grid follows the pointer at a third of
     /// the distance, so it gives without pretending there is more.
-    private func rubberBanded(_ translation: CGFloat, width: CGFloat) -> CGFloat {
+    private func rubberBanded(_ translation: CGFloat) -> CGFloat {
         let pastStart = currentPage == 0 && translation > 0
         let pastEnd = currentPage >= totalPages - 1 && translation < 0
         return pastStart || pastEnd ? translation / 3 : translation
@@ -329,6 +337,7 @@ struct FolderPopoverView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
+        // The one hover the book keeps here: the app icons of a grid (brandbook 7.16).
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .onHover { h in hoveredApp = h ? app.bundleIdentifier : nil }
         .gesture(
@@ -338,7 +347,7 @@ struct FolderPopoverView: View {
                         isSwiping = true
                     }
                     guard isSwiping else { return }
-                    pageDragOffset = rubberBanded(value.translation.width, width: width)
+                    pageDragOffset = rubberBanded(value.translation.width)
                 }
                 .onEnded { value in
                     if isSwiping {
@@ -360,22 +369,5 @@ struct FolderPopoverView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(app.displayName)
         .accessibilityAction { onOpenApp(app) }
-    }
-}
-
-struct HoverButton<Label: View>: View {
-    let action: () -> Void
-    @ViewBuilder let label: () -> Label
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            label()
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .opacity(isHovered ? 1.0 : 0.45)
-        .animation(.easeInOut(duration: 0.2), value: isHovered)
-        .onHover { isHovered = $0 }
     }
 }
