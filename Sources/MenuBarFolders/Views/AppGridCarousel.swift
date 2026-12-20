@@ -163,7 +163,8 @@ struct AppGridCarousel: View {
     /// Where each app's icon and name sit in the strip, for the hit test.
     @State private var itemFrames = ItemFrames()
     /// The strip's own space: every page side by side, the tap's and the frames' space.
-    private static let stripSpace = "gridStrip"
+    /// Nonisolated: `onGeometryChange` reads it in a Sendable closure.
+    nonisolated private static let stripSpace = "gridStrip"
     @State private var editingText = ""
     @FocusState private var isLabelFieldFocused: Bool
     @State private var swipe = PageSwipeAccumulator()
