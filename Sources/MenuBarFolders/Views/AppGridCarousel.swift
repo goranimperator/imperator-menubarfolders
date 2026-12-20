@@ -101,6 +101,13 @@ final class GridPressNSView: NSView {
 }
 
 /// A weak reference to an AppKit view, for a SwiftUI view that needs the window it is in.
+/// Where each app's icon and name sit in the grid's strip, by app id. A class, so
+/// recording a frame redraws nothing.
+final class ItemFrames {
+    var icon: [String: CGRect] = [:]
+    var label: [String: CGRect] = [:]
+}
+
 final class ViewAnchor {
     weak var view: NSView?
 }
@@ -153,6 +160,10 @@ struct AppGridCarousel: View {
     @State private var currentPage = 0
     @State private var pageDragOffset: CGFloat = 0
     @State private var editingAppId: String?
+    /// Where each app's icon and name sit in the strip, for the hit test.
+    @State private var itemFrames = ItemFrames()
+    /// The strip's own space: every page side by side, the tap's and the frames' space.
+    private static let stripSpace = "gridStrip"
     @State private var editingText = ""
     @FocusState private var isLabelFieldFocused: Bool
     @State private var swipe = PageSwipeAccumulator()
@@ -234,17 +245,18 @@ struct AppGridCarousel: View {
                 // so a view behind it never hears them. On an icon both are left to
                 // the icon and to Apple's reorder.
                 .contentShape(Rectangle())
-                .onTapGesture(coordinateSpace: .local) { location in
-                    if isArranging, !isOnIcon(location, metrics: metrics) { endArranging() }
+                .coordinateSpace(.named(Self.stripSpace))
+                .onTapGesture(coordinateSpace: .named(Self.stripSpace)) { location in
+                    if isArranging, !isOnIcon(location) { endArranging() }
                 }
                 .gesture(
-                    DragGesture(minimumDistance: 6)
+                    DragGesture(minimumDistance: 6, coordinateSpace: .named(Self.stripSpace))
                         .onChanged { value in
-                            guard !isOnIcon(value.startLocation, metrics: metrics) else { return }
+                            guard !isOnIcon(value.startLocation) else { return }
                             pageDragOffset = rubberBanded(value.translation.width)
                         }
                         .onEnded { value in
-                            guard !isOnIcon(value.startLocation, metrics: metrics) else { return }
+                            guard !isOnIcon(value.startLocation) else { return }
                             finishPageSwipe(translation: value.translation.width,
                                             predicted: value.predictedEndTranslation.width,
                                             width: geo.size.width)
@@ -319,7 +331,9 @@ struct AppGridCarousel: View {
         cellContent(app, metrics: metrics)
             .modifier(Wiggle(active: isArranging && !reduceMotion && isNearby, seed: app.id))
             .frame(width: metrics.cellWidth, height: metrics.cellHeight)
-            .contentShape(Rectangle())
+            // No hit shape over the whole cell: only the icon and its name are the app.
+            // The rest of the cell answers like the gap between cells, so a click beside
+            // an icon stops arranging and a drag there turns the page (Goran, 2026-12-20).
             // No gesture of its own: a hold and a page swipe on an icon come from
             // `GridPressNSView`, because a gesture here would hold the press and keep
             // Apple's drag from starting in it.
@@ -336,6 +350,9 @@ struct AppGridCarousel: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: iconSize, height: iconSize)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
+                    itemFrames.icon[app.id] = $0
+                }
                 // Top left, overlapping the icon's corner, where iOS and iPadOS put
                 // it. The same place and offset as imperator-dock-folder.
                 .overlay(alignment: .topLeading) {
@@ -374,6 +391,9 @@ struct AppGridCarousel: View {
                         RevertLabelButton { onSetLabel(app, nil) }
                     }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.stripSpace)) } action: {
+                    itemFrames.label[app.id] = $0
+                }
                 .frame(maxWidth: metrics.cellWidth - 4)
             }
 
@@ -391,10 +411,10 @@ struct AppGridCarousel: View {
         onSetLabel(app, trimmed.isEmpty || trimmed == app.name ? nil : trimmed)
     }
 
-    /// Whether a point in the grid's own space, every page side by side, falls on an
-    /// icon's cell rather than in a gap between them.
-    private func isOnIcon(_ point: CGPoint, metrics: GridMetrics) -> Bool {
-        app(at: point, metrics: metrics) != nil
+    /// Whether a point in the strip's space, every page side by side, falls on an app's
+    /// icon or name.
+    private func isOnIcon(_ point: CGPoint) -> Bool {
+        hitApp(at: point) != nil
     }
 
     /// Where an app moving to its place in `order` lands, as its cell's centre in SwiftUI's
@@ -408,19 +428,15 @@ struct AppGridCarousel: View {
         return CGPoint(x: origin.x + slot.x + pageDragOffset, y: origin.y + slot.y)
     }
 
-    /// The app whose cell holds a point in the grid's own space, if any.
-    private func app(at point: CGPoint, metrics: GridMetrics) -> AppEntry? {
-        let page = Int((point.x / metrics.size.width).rounded(.down))
-        let first = page * metrics.itemsPerPage
-        guard page >= 0, first < apps.count else { return nil }
-        for index in first..<min(first + metrics.itemsPerPage, apps.count) {
-            let center = metrics.center(ofSlot: index % metrics.itemsPerPage)
-            let cell = CGRect(x: CGFloat(page) * metrics.size.width + center.x - metrics.cellWidth / 2,
-                              y: center.y - metrics.cellHeight / 2,
-                              width: metrics.cellWidth, height: metrics.cellHeight)
-            if cell.contains(point) { return apps[index] }
+    /// The app whose icon or name is under a point in the strip's space, if any. Only
+    /// these count; the rest of a cell is the same as the gap between cells. The icon
+    /// takes 6pt more on every side, for the remove badge on its corner.
+    private func hitApp(at point: CGPoint) -> AppEntry? {
+        apps.first { app in
+            if let icon = itemFrames.icon[app.id], icon.insetBy(dx: -6, dy: -6).contains(point) { return true }
+            if let label = itemFrames.label[app.id], label.insetBy(dx: -2, dy: -2).contains(point) { return true }
+            return false
         }
-        return nil
     }
 
     // MARK: - Pointer, while not arranging
@@ -435,7 +451,7 @@ struct AppGridCarousel: View {
         case .down:
             let inGrid = CGPoint(x: point.x + CGFloat(currentPage) * metrics.size.width - pageDragOffset, y: point.y)
             // The name being renamed keeps its drags, so text can be selected in it.
-            guard !isArranging, let app = app(at: inGrid, metrics: metrics), app.id != editingAppId else {
+            guard !isArranging, let app = hitApp(at: inGrid), app.id != editingAppId else {
                 cancelHold()
                 press = nil
                 return false

@@ -262,7 +262,7 @@ Arrange, starts arranging: the icons wiggle and remove badges appear. A held app
 at once, without letting go. Drag an icon and it lifts, the others slide out of its way, and
 holding it at a side edge turns the page. Let go and it glides into its slot. Every page sits side
 by side in one layout, so a move to another page is an ordinary move. **Done**, Escape or a click
-between the icons stops arranging, and the **Move Left** and **Move Right** accessibility actions
+anywhere but on an icon or its name stops arranging, and the **Move Left** and **Move Right** accessibility actions
 move an app without a pointer.
 The grid and the menu bar panel page sideways three ways: a two-finger swipe on a trackpad, a
 mouse wheel, or clicking and dragging the grid to the side. The sidebar does not page; it scrolls.

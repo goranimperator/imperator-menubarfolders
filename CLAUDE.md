@@ -131,9 +131,13 @@ Full checklist:
   keeps the press's drag events from SwiftUI until the hold has started arranging. Every page sits side by side in
   one `PagedGridLayout`, a custom `Layout` in the same file, so the folder is one list to SwiftUI and
   a move to another page is an ordinary move. A drag held within 36pt of a side edge turns the page
-  after 550ms and keeps turning, read from `onDropSessionUpdated`. **Done**, Escape or a click in a
-  gap between icons ends arranging, and a drag in a gap turns the page. The gaps are handled on the
-  grid, because the reorder container covers it, and `isOnIcon` tells a gap from an icon. The Move
+  after 550ms and keeps turning, read from `onDropSessionUpdated`. **Done**, Escape or a click
+  anywhere but on an icon or its name ends arranging, and a drag there turns the page: only the icon
+  and its name are the app, the rest of its cell answers like the gap (Goran, 2026-12-20; before, a
+  click had to land in the 12pt gap). The cell has no hit shape of its own; the icon and the name
+  record their frames in the strip's coordinate space (`ItemFrames`), and `hitApp(at:)` reads them
+  for the tap, the page drag and the hold. The gaps are handled on the grid, because the reorder
+  container covers it. The Move
   Left and Move Right accessibility actions move an app one step, and the grid follows it to its
   page. The remove badge is imperator-dock-folder's, identical: the iOS
   one, `minus.circle.fill` with a dark minus on a light grey disc, top left over the icon's corner

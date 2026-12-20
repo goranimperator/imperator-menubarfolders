@@ -6,6 +6,7 @@
 - The settings window checks for missing apps and lists your drives in the background. Before, it checked every app on disk on every step of a swipe, and a slow network share or a sleeping disk could freeze it.
 - An app on a drive that was not connected gets its own icon back when you connect the drive again.
 - A folder that you drop in the sidebar glides into its place, like an app that you drop in the grid.
+- While you arrange apps, a click anywhere beside an icon stops arranging. Before, the click had to land in the narrow gap between two icons.
 - While you arrange the grid, only the page you see and the pages next to it wiggle, at 30 frames a second. Arranging uses less processor time.
 - Escape in a menu bar panel closes the panel while the settings window is arranging apps. Before, the settings window took the Escape, even after it was closed.
 - Closing the settings window frees the memory it used.
