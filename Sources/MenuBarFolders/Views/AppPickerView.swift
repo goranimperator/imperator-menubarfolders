@@ -72,9 +72,8 @@ struct AppPickerView: View {
         }
         .frame(width: 400, height: 500)
         .task {
-            let apps = await Task.detached(priority: .userInitiated) {
-                AppDiscovery.installedApps()
-            }.value
+            let apps = await AppDiscovery.scanInstalledApps()
+            guard !Task.isCancelled else { return }
             allApps = apps
             isScanning = false
         }
@@ -147,7 +146,7 @@ struct AppPickerView: View {
             if alreadyAdded {
                 Text("Added")
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             } else if isSelected {
                 // A plain checkmark in the text's own colour (Goran, 2026-12-20).
                 Image(systemName: "checkmark")
@@ -196,9 +195,14 @@ struct AppPickerView: View {
     }
 
     private func addSelectedAndClose() {
-        for app in allApps where selectedIDs.contains(app.bundleIdentifier) {
-            store.addApp(to: folder, app: AppDiscovery.toAppEntry(app))
+        let picked = allApps.filter { selectedIDs.contains($0.bundleIdentifier) }
+        let entries = picked.map { app in
+            let entry = AppDiscovery.toAppEntry(app)
+            // The picker has loaded this icon already; the panel need not load it again.
+            AppEntry.cacheIcon(app.icon, at: entry.path)
+            return entry
         }
+        store.addApps(entries, to: folder)
         dismiss()
     }
 }

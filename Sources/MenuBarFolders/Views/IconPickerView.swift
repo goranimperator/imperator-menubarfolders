@@ -165,7 +165,7 @@ struct IconPickerView: View {
             svgError = !trimmed.isEmpty
             return
         }
-        if let img = FolderIcons.previewImageFromSVG(trimmed, size: 40) {
+        if let img = FolderIcons.makePreviewImage(trimmed, size: 40, color: .white) {
             svgPreview = img
             svgError = false
         } else {

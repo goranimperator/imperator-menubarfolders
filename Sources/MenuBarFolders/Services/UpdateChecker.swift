@@ -107,6 +107,9 @@ final class UpdateChecker: NSObject {
                 timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
                     Task { @MainActor in UpdateChecker.shared.checkIfDue() }
                 }
+                // An hourly look at a daily check can come a minute late: the slack lets
+                // macOS wake the app together with other work.
+                timer?.tolerance = 60
             }
             checkIfDue()
         } else {

@@ -75,6 +75,8 @@ struct ExternalDrivesView: View {
     }
 
     private func reloadVolumes() {
-        volumes = AppDiscovery.externalVolumes()
+        Task {
+            volumes = await AppDiscovery.scanExternalVolumes()
+        }
     }
 }

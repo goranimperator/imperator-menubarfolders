@@ -12,14 +12,16 @@ let package = Package(
         .executableTarget(
             name: "MenuBarFolders",
             path: "Sources/MenuBarFolders",
-            // The Xcode 27 template defaults: everything is @MainActor unless it says
-            // otherwise, and the compiler rejects data races rather than warning. What
-            // runs off the main actor says so with `nonisolated`, and each one is there
-            // because a detached task calls it.
+            // What Xcode 27 gives a new app, in Swift 6 mode (brandbook, Toolchain and
+            // SDK): everything is @MainActor unless it says otherwise, the two settings
+            // behind approachable concurrency, and imports each file names itself. What
+            // runs off the main actor says so with `nonisolated` or `@concurrent`.
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+                .enableUpcomingFeature("InferIsolatedConformances"),
+                .enableUpcomingFeature("MemberImportVisibility"),
             ]
         )
     ]

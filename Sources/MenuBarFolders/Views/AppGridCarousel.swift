@@ -100,6 +100,11 @@ final class GridPressNSView: NSView {
     }
 }
 
+/// A weak reference to an AppKit view, for a SwiftUI view that needs the window it is in.
+final class ViewAnchor {
+    weak var view: NSView?
+}
+
 struct GridPressOverlay: NSViewRepresentable {
     /// Gets the view, which spans the grid on screen, for turning grid points into
     /// window coordinates.
@@ -190,9 +195,13 @@ struct AppGridCarousel: View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 let metrics = GridMetrics(size: geo.size, columns: columns, itemsPerPage: itemsPerPage)
+                let pageOf = Dictionary(apps.enumerated().map { ($1.id, $0 / max(1, metrics.itemsPerPage)) },
+                                        uniquingKeysWith: { first, _ in first })
                 PagedGridLayout(metrics: metrics) {
                     ForEach(apps) { app in
-                        appCell(app, metrics: metrics)
+                        // Only the page on screen and its neighbours wiggle: the rest
+                        // are clipped away, and an edge turn shows a neighbour at once.
+                        appCell(app, metrics: metrics, isNearby: abs((pageOf[app.id] ?? 0) - currentPage) <= 1)
                     }
                     .reorderable()
                 }
@@ -201,7 +210,8 @@ struct AppGridCarousel: View {
                     var next = apps
                     difference.apply(to: &next)
                     // Also for a drop back into its own slot: the icon glides there.
-                    DropLanding.target = landingPoint(of: difference.sources.first, in: next, metrics: metrics)
+                    DropLanding.target = landingPoint(of: difference.sources.first, in: next, metrics: metrics,
+                                                      origin: geo.frame(in: .global).origin)
                     guard next.map(\.id) != apps.map(\.id) else { return }
                     onReorder(next)
                 }
@@ -210,7 +220,7 @@ struct AppGridCarousel: View {
                 .onDropSessionUpdated { session in
                     switch session.phase {
                     case .entering:
-                        DropLanding.prepare(anchor.view?.window)
+                        DropLanding.prepare()
                     case .ended, .dataTransferCompleted:
                         DropLanding.target = nil
                     default:
@@ -267,6 +277,10 @@ struct AppGridCarousel: View {
         .onChange(of: apps.count) { _, _ in
             currentPage = min(currentPage, totalPages - 1)
         }
+        // Which apps are missing is checked in the background, never per redraw.
+        .task(id: apps.map(\.path)) {
+            await AppPresence.shared.check(apps.map(\.path))
+        }
         .onChange(of: itemsPerPage) { _, _ in
             currentPage = min(currentPage, totalPages - 1)
         }
@@ -301,9 +315,9 @@ struct AppGridCarousel: View {
 
     // MARK: - Cells
 
-    private func appCell(_ app: AppEntry, metrics: GridMetrics) -> some View {
+    private func appCell(_ app: AppEntry, metrics: GridMetrics, isNearby: Bool) -> some View {
         cellContent(app, metrics: metrics)
-            .modifier(Wiggle(active: isArranging && !reduceMotion, seed: app.id))
+            .modifier(Wiggle(active: isArranging && !reduceMotion && isNearby, seed: app.id))
             .frame(width: metrics.cellWidth, height: metrics.cellHeight)
             .contentShape(Rectangle())
             // No gesture of its own: a hold and a page swipe on an icon come from
@@ -363,7 +377,7 @@ struct AppGridCarousel: View {
                 .frame(maxWidth: metrics.cellWidth - 4)
             }
 
-            if !app.exists {
+            if AppPresence.shared.missing.contains(app.path) {
                 // The book's error colour: brand red text is too dark to read here.
                 Text("Missing")
                     .font(.caption)
@@ -383,13 +397,15 @@ struct AppGridCarousel: View {
         app(at: point, metrics: metrics) != nil
     }
 
-    /// Where an app moving to its place in `order` lands, as its cell's centre in window
-    /// coordinates, when that slot is on the page on screen (`DropLanding`).
-    private func landingPoint(of id: String?, in order: [AppEntry], metrics: GridMetrics) -> NSPoint? {
-        guard let id, let index = order.firstIndex(where: { $0.id == id }), let view = anchor.view,
+    /// Where an app moving to its place in `order` lands, as its cell's centre in SwiftUI's
+    /// global space, when that slot is on the page on screen (`DropLanding`). `origin` is the
+    /// grid's visible frame's.
+    private func landingPoint(of id: String?, in order: [AppEntry], metrics: GridMetrics,
+                              origin: CGPoint) -> CGPoint? {
+        guard let id, let index = order.firstIndex(where: { $0.id == id }),
               index / metrics.itemsPerPage == currentPage else { return nil }
         let slot = metrics.center(ofSlot: index % metrics.itemsPerPage)
-        return view.convert(NSPoint(x: slot.x + pageDragOffset, y: slot.y), to: nil)
+        return CGPoint(x: origin.x + slot.x + pageDragOffset, y: origin.y + slot.y)
     }
 
     /// The app whose cell holds a point in the grid's own space, if any.
@@ -592,8 +608,10 @@ struct AppGridCarousel: View {
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Escape in a label field cancels the rename, not the arranging.
-            guard event.keyCode == 53, editingAppId == nil else { return event }
+            // Escape in a label field cancels the rename, not the arranging, and an
+            // Escape meant for a menu bar panel is the panel's.
+            guard event.keyCode == 53, editingAppId == nil,
+                  event.window === anchor.view?.window else { return event }
             endArranging()
             return nil
         }
@@ -649,13 +667,22 @@ private nonisolated struct PagedGridLayout: Layout {
 /// a `repeatForever` animation leaks into every other change made in the same
 /// transaction, and would have set the icons' slide into slots wobbling too.
 /// Paused, the timeline costs nothing, and keeping the same view structure in
-/// both states lets the remove badges animate in.
+/// both states lets the remove badges animate in. It runs at 30 frames a second:
+/// display rate took 30.5% of a core while arranging 11 icons, 30 frames 21.7%,
+/// and the wiggle still looks right (Goran, 2026-12-20; brandbook 7.18).
 private struct Wiggle: ViewModifier {
     let active: Bool
-    let seed: String
+    /// The icon's place in the wiggle, from its id, so neighbours move out of step.
+    /// Worked out once here rather than hashed again on every frame.
+    private let phase: Double
+
+    init(active: Bool, seed: String) {
+        self.active = active
+        self.phase = Double(abs(seed.hashValue) % 628) / 100
+    }
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !active)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { context in
             content
                 .rotationEffect(.degrees(active ? angle(at: context.date) : 0))
                 .animation(.easeOut(duration: 0.15), value: active)
@@ -665,8 +692,7 @@ private struct Wiggle: ViewModifier {
     /// About two degrees each way, a little under four times a second, each icon
     /// out of step with its neighbours.
     private func angle(at date: Date) -> Double {
-        let phase = Double(abs(seed.hashValue) % 628) / 100
-        return sin(date.timeIntervalSinceReferenceDate * 2 * .pi / 0.28 + phase) * 1.8
+        sin(date.timeIntervalSinceReferenceDate * 2 * .pi / 0.28 + phase) * 1.8
     }
 }
 

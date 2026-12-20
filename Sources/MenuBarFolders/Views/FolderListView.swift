@@ -8,6 +8,8 @@ struct FolderListView: View {
 
     /// Brandbook 7.18, the house settle, for the VoiceOver moves.
     private static let settle = Animation.spring(response: 0.32, dampingFraction: 0.8)
+    /// Where each row sits, so a dropped row glides into its place (`DropLanding`).
+    @State private var rowFrames = RowFrames<UUID>()
 
     /// Whitespace around a row's fill: at the sidebar edges and between rows.
     private static let gap: CGFloat = 8
@@ -28,6 +30,7 @@ struct FolderListView: View {
             VStack(spacing: 0) {
                 ForEach(store.folders) { folder in
                     folderRow(folder)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rowFrames.byID[folder.id] = $0 }
                         .accessibilityAction(named: "Move Up") { move(folder, by: -1) }
                         .accessibilityAction(named: "Move Down") { move(folder, by: 1) }
                 }
@@ -37,8 +40,18 @@ struct FolderListView: View {
             .reorderContainer(for: MenuBarFolder.self, isEnabled: store.folders.count > 1) { difference in
                 var next = store.folders
                 difference.apply(to: &next)
+                // Also for a drop back into its own place: the row glides there.
+                DropLanding.target = rowFrames.landing(of: difference.sources.first, in: next.map(\.id),
+                                                       oldOrder: store.folders.map(\.id))
                 guard next.map(\.id) != store.folders.map(\.id) else { return }
                 store.reorderFolders(to: next)
+            }
+            .onDropSessionUpdated { session in
+                switch session.phase {
+                case .entering: DropLanding.prepare(); rowFrames.dragEntered()
+                case .ended, .dataTransferCompleted: DropLanding.target = nil
+                default: break
+                }
             }
         }
         .frame(minWidth: 200)

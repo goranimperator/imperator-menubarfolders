@@ -12,13 +12,8 @@ struct FolderPopoverView: View {
     let onShowAbout: () -> Void
     let onQuit: () -> Void
 
-    @State private var hoveredApp: String?
     @State private var swipe = PageSwipeAccumulator()
-    @State private var currentPage = 0
-    @State private var pageDragOffset: CGFloat = 0
-    /// Set once a press has travelled far enough to be a swipe rather than a
-    /// click, so releasing it turns the page instead of launching an app.
-    @State private var isSwiping = false
+    @State private var pager = PanelPager()
 
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 8), count: folder.columnsPerRow)
@@ -182,9 +177,9 @@ struct FolderPopoverView: View {
                 var accumulator = swipe
                 let step = accumulator.direction(for: event)
                 swipe = accumulator
-                let target = currentPage + step
+                let target = pager.currentPage + step
                 guard step != 0, (0..<totalPages).contains(target) else { return }
-                withAnimation(Self.pageTurn) { currentPage = target }
+                pager.turn(to: target)
             }
         )
     }
@@ -209,6 +204,7 @@ struct FolderPopoverView: View {
     @ViewBuilder
     private var pagedGrid: some View {
         let width = Self.calculateWidth(columns: folder.columnsPerRow)
+        let pages = totalPages
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 // Behind the pages, so a drag that starts on the gaps between
@@ -219,77 +215,87 @@ struct FolderPopoverView: View {
                 // could still launch that app.
                 Color.clear
                     .contentShape(Rectangle())
-                    .gesture(swipeGesture(width: width))
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { pager.dragChanged($0.translation.width, totalPages: pages) }
+                            .onEnded { pager.dragEnded($0, width: width, totalPages: pages) }
+                    )
 
                 // Top aligned, and each page stretched to the full height. A
                 // page is only as tall as its own icons, so a last page holding
                 // one app was centred in a panel sized for a full one and the
                 // icon floated in the middle. The slots start at the top left
                 // on every page.
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(0..<totalPages, id: \.self) { page in
-                        LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(apps(onPage: page)) { app in
-                                appCell(app)
+                PageStrip(pager: pager, width: width) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(0..<pages, id: \.self) { page in
+                            LazyVGrid(columns: columns, spacing: 12) {
+                                ForEach(apps(onPage: page)) { app in
+                                    PanelAppCell(app: app, name: app.displayName,
+                                                 pager: pager, width: width, totalPages: pages,
+                                                 onOpen: onOpenApp)
+                                }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .frame(width: width)
+                            .frame(maxHeight: .infinity, alignment: .topLeading)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(width: width)
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
                     }
                 }
-                // .leading, not the default .center: this stack is every page
-                // side by side, so centring it in one page's width parks the
-                // panel half a page off and the offset then slides from the
-                // wrong place.
-                .frame(width: width, alignment: .leading)
-                .frame(maxHeight: .infinity, alignment: .topLeading)
-                .offset(x: -CGFloat(currentPage) * width + pageDragOffset)
             }
             .frame(width: width)
             .frame(maxHeight: .infinity, alignment: .topLeading)
             .clipped()
 
-            if totalPages > 1 {
+            if pages > 1 {
                 HStack(spacing: 6) {
-                    ForEach(0..<totalPages, id: \.self) { index in
+                    ForEach(0..<pages, id: \.self) { index in
                         Circle()
-                            .fill(index == currentPage ? Color.primary : Color.secondary.opacity(0.4))
+                            .fill(index == pager.currentPage ? Color.primary : Color.secondary.opacity(0.4))
                             .frame(width: 7, height: 7)
-                            .onTapGesture {
-                                withAnimation(Self.pageTurn) { currentPage = index }
-                            }
+                            .onTapGesture { pager.turn(to: index) }
                     }
                 }
                 .padding(.vertical, 9)
             }
         }
     }
+}
 
-    /// Click and drag sideways, the way the pages move under a finger on a
-    /// phone. `minimumDistance: 0` so the cells can tell a click from a swipe
-    /// with the same gesture: a press that never travels is a launch.
-    private func swipeGesture(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                if !isSwiping && abs(value.translation.width) > Self.swipeSlop {
-                    isSwiping = true
-                }
-                guard isSwiping else { return }
-                pageDragOffset = rubberBanded(value.translation.width)
-            }
-            .onEnded { value in
-                guard isSwiping else { return }
-                isSwiping = false
-                finishPageSwipe(value, width: width)
-            }
-    }
+/// A panel's paging, kept out of the views that only draw. A swipe moves the page
+/// strip, the one view that reads `dragOffset`, and a hover redraws only its own
+/// cell, so neither rebuilds every icon on every page. Measured on 2026-12-20: a
+/// pointer passing back and forth over three icons four times drew 198 cells
+/// when the hover and the offset lived on the panel.
+@Observable
+final class PanelPager {
+    var currentPage = 0
+    var dragOffset: CGFloat = 0
+    /// Set once a press has travelled far enough to be a swipe rather than a
+    /// click, so releasing it turns the page instead of launching an app.
+    @ObservationIgnored var isSwiping = false
 
     /// How far a press travels before it stops being a click.
-    private static let swipeSlop: CGFloat = 6
+    static let swipeSlop: CGFloat = 6
+    static let pageTurn = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.86)
 
-    private func finishPageSwipe(_ value: DragGesture.Value, width: CGFloat) {
+    /// Click and drag sideways, the way the pages move under a finger on a phone.
+    /// Past the slop a press is a swipe, and the strip follows it.
+    func dragChanged(_ translation: CGFloat, totalPages: Int) {
+        if !isSwiping && abs(translation) > Self.swipeSlop {
+            isSwiping = true
+        }
+        guard isSwiping else { return }
+        dragOffset = rubberBanded(translation, totalPages: totalPages)
+    }
+
+    /// Ends a swipe and turns the page if it went far or fast enough. Returns false
+    /// when the press was no swipe, so a cell can treat it as a click.
+    @discardableResult
+    func dragEnded(_ value: DragGesture.Value, width: CGFloat, totalPages: Int) -> Bool {
+        guard isSwiping else { return false }
+        isSwiping = false
         let threshold = width * 0.2
         // A quick flick turns the page even if it did not travel far.
         let travel = abs(value.predictedEndTranslation.width) > abs(value.translation.width)
@@ -301,34 +307,74 @@ struct FolderPopoverView: View {
             } else if travel > threshold && currentPage > 0 {
                 currentPage -= 1
             }
-            pageDragOffset = 0
+            dragOffset = 0
         }
+        return true
     }
 
-    /// Past the first or last page the grid follows the pointer at a third of
+    func turn(to page: Int) {
+        withAnimation(Self.pageTurn) { currentPage = page }
+    }
+
+    /// Past the first or last page the strip follows the pointer at a third of
     /// the distance, so it gives without pretending there is more.
-    private func rubberBanded(_ translation: CGFloat) -> CGFloat {
+    private func rubberBanded(_ translation: CGFloat, totalPages: Int) -> CGFloat {
         let pastStart = currentPage == 0 && translation > 0
         let pastEnd = currentPage >= totalPages - 1 && translation < 0
         return pastStart || pastEnd ? translation / 3 : translation
     }
+}
 
-    private static let pageTurn = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.86)
+/// Every page side by side, slid sideways to the current one.
+private struct PageStrip<Content: View>: View {
+    let pager: PanelPager
+    let width: CGFloat
+    let content: Content
 
-    /// Not a `Button`: a button fires on mouse-up wherever the pointer has
-    /// been, so a swipe that started on an icon launched that app when it was
-    /// released. The press decides for itself which it was.
-    @ViewBuilder
-    private func appCell(_ app: AppEntry) -> some View {
-        let isHovered = hoveredApp == app.bundleIdentifier
-        let width = Self.calculateWidth(columns: folder.columnsPerRow)
+    init(pager: PanelPager, width: CGFloat, @ViewBuilder content: () -> Content) {
+        self.pager = pager
+        self.width = width
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            // .leading, not the default .center: this stack is every page
+            // side by side, so centring it in one page's width parks the
+            // panel half a page off and the offset then slides from the
+            // wrong place.
+            .frame(width: width, alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .offset(x: -CGFloat(pager.currentPage) * width + pager.dragOffset)
+    }
+}
+
+/// One app in the panel. Its hover is its own state, so the pointer entering or
+/// leaving it redraws this cell alone.
+///
+/// Not a `Button`: a button fires on mouse-up wherever the pointer has
+/// been, so a swipe that started on an icon launched that app when it was
+/// released. The press decides for itself which it was.
+private struct PanelAppCell: View {
+    let app: AppEntry
+    /// Passed apart from `app`, because `AppEntry`'s `==` compares the bundle id
+    /// alone: SwiftUI would take a renamed app for the same cell.
+    let name: String
+    let pager: PanelPager
+    let width: CGFloat
+    let totalPages: Int
+    let onOpen: (AppEntry) -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
         VStack(spacing: 2) {
             Image(nsImage: app.icon)
                 .resizable()
                 .frame(width: 40, height: 40)
                 .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
                 .scaleEffect(isHovered ? 1.06 : 1.0)
-            Text(app.displayName)
+            Text(name)
                 .font(.system(size: 10))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -339,35 +385,25 @@ struct FolderPopoverView: View {
         .contentShape(Rectangle())
         // The one hover the book keeps here: the app icons of a grid (brandbook 7.16).
         .animation(.easeOut(duration: 0.12), value: isHovered)
-        .onHover { h in hoveredApp = h ? app.bundleIdentifier : nil }
+        .onHover { isHovered = $0 }
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if !isSwiping && abs(value.translation.width) > Self.swipeSlop {
-                        isSwiping = true
-                    }
-                    guard isSwiping else { return }
-                    pageDragOffset = rubberBanded(value.translation.width)
-                }
+                .onChanged { pager.dragChanged($0.translation.width, totalPages: totalPages) }
                 .onEnded { value in
-                    if isSwiping {
-                        isSwiping = false
-                        finishPageSwipe(value, width: width)
-                        return
-                    }
+                    if pager.dragEnded(value, width: width, totalPages: totalPages) { return }
                     // Only a press that stayed put launches. A bare gesture has
                     // none of a Button's "release inside me" rule, so pressing
                     // an icon and dragging away in any direction used to launch
                     // it on release wherever the pointer had got to.
                     let moved = hypot(value.translation.width, value.translation.height)
-                    if moved <= Self.swipeSlop { onOpenApp(app) }
+                    if moved <= PanelPager.swipeSlop { onOpen(app) }
                 }
         )
         // The gesture replaced the button, so the traits and the action it used
         // to carry are declared here instead.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(app.displayName)
-        .accessibilityAction { onOpenApp(app) }
+        .accessibilityLabel(name)
+        .accessibilityAction { onOpen(app) }
     }
 }

@@ -66,6 +66,22 @@ nonisolated enum AppDiscovery {
     /// entries are skipped by the walk itself, so the other metadata stores need no entry.
     private static let skippedDirectoryNames: Set<String> = ["Backups.backupdb"]
 
+    /// `installedApps()` off the main thread. Awaited straight from a view's `.task`
+    /// rather than wrapped in a detached task, so closing the picker cancels the walk:
+    /// a detached task does not inherit the cancellation.
+    @concurrent
+    static func scanInstalledApps() async -> [DiscoveredApp] {
+        return installedApps()
+    }
+
+    /// `externalVolumes()` off the main thread. A share whose server stopped answering
+    /// holds the volume query for as long as the server takes, which froze the settings
+    /// window and every panel on each mount or unmount.
+    @concurrent
+    static func scanExternalVolumes() async -> [URL] {
+        return externalVolumes()
+    }
+
     static func installedApps() -> [DiscoveredApp] {
         var urls: [URL] = []
         var visited = Set<String>()
@@ -84,6 +100,7 @@ nonisolated enum AppDiscovery {
         var apps: [DiscoveredApp] = []
 
         for url in urls {
+            if Task.isCancelled { return [] }
             guard let app = discoveredApp(at: url), !seen.contains(app.bundleIdentifier) else { continue }
             seen.insert(app.bundleIdentifier)
             apps.append(app)
@@ -112,6 +129,7 @@ nonisolated enum AppDiscovery {
         guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return }
 
         for entry in entries {
+            if Task.isCancelled { return }
             guard !entry.hasPrefix(".") else { continue }
             let fullPath = (dir as NSString).appendingPathComponent(entry)
 

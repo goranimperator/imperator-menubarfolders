@@ -4,16 +4,43 @@ import SwiftUI
 
 /// The login item behind both Open at Login switches, the panel footer's and the
 /// sidebar's (brandbook 7.2). One value for the whole app, read from macOS whenever a
-/// switch shows.
+/// switch shows and whenever the app comes to the front.
+///
+/// The read is a call to the login items service, so it runs off the main thread and
+/// the answer lands on main. One observer here replaces one per switch: the two
+/// switches each refreshed on every activation, and a panel opening activates the app.
 @MainActor
 @Observable
 final class LaunchAtLogin {
     static let shared = LaunchAtLogin()
 
     private(set) var isEnabled = SMAppService.mainApp.status == .enabled
+    @ObservationIgnored private var observer: NSObjectProtocol?
+    /// Each read takes a ticket, and only the newest may write: a read started before a
+    /// click could otherwise land after it and turn the switch back.
+    @ObservationIgnored private var generation = 0
+
+    private init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
 
     func refresh() {
-        isEnabled = SMAppService.mainApp.status == .enabled
+        generation += 1
+        let ticket = generation
+        Task {
+            let enabled = await Self.readStatus()
+            guard ticket == generation, isEnabled != enabled else { return }
+            isEnabled = enabled
+        }
+    }
+
+    @concurrent
+    nonisolated private static func readStatus() async -> Bool {
+        return SMAppService.mainApp.status == .enabled
     }
 
     /// The click, and the only path that writes.
@@ -47,10 +74,8 @@ struct LaunchAtLoginToggle: View {
         }
         .frame(height: 16)   // the switch keeps a 24pt layout height (7.2)
         // Login Items can change in System Settings: read macOS again whenever it shows.
+        // An app already in front does not activate again, so the panel reads here too.
         .onAppear { login.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            login.refresh()
-        }
     }
 }
 
@@ -70,8 +95,5 @@ struct LaunchAtLoginRow: View {
         }
         .frame(height: 16)   // the switch keeps a 24pt layout height (7.2)
         .onAppear { login.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            login.refresh()
-        }
     }
 }

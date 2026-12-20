@@ -63,8 +63,8 @@ Items in System Settings. Turning the toggle off unregisters it.
 
 Each folder you create becomes its own icon in the menu bar. Click an icon and a panel drops down
 with that folder's apps; click an app to launch it. Clicking the same icon again closes the panel,
-as does Escape or a click in another app. The panel footer holds the **Open at Login** toggle on
-the left, and **Settings**, **About** and **Quit** on the right.
+as does Escape, a click in another app, or switching to another app. The panel footer holds the
+**Open at Login** toggle on the left, and **Settings**, **About** and **Quit** on the right.
 
 The settings window is where folders are built:
 
@@ -206,22 +206,30 @@ shares.
 | `Sources/MenuBarFolders/main.swift` | Entry point, `.accessory` activation policy, forced dark mode |
 | `Sources/MenuBarFolders/AppDelegate.swift` | Lifecycle, settings window, app menu with Cmd+Q |
 | `Sources/MenuBarFolders/AppColors.swift` | Brand colour |
-| `Sources/MenuBarFolders/Models/` | `MenuBarFolder`, `AppEntry`, both `Codable` |
+| `Sources/MenuBarFolders/Models/AppEntry.swift` | One app in a folder, `Codable`: path, bundle id, custom label, and its icon, cached and loaded off the main thread at launch |
+| `Sources/MenuBarFolders/Models/MenuBarFolder.swift` | One folder, `Codable`: name, icon or pasted SVG, apps, page shape, menu bar icon size, whether it is hidden, and the limits its decoder clamps to |
 | `Sources/MenuBarFolders/Services/FolderStore.swift` | `@Observable` store, JSON persistence |
 | `Sources/MenuBarFolders/Services/FolderFile.swift` | Reads folders.json one folder at a time and keeps a copy of anything unreadable |
 | `Sources/MenuBarFolders/Services/MenuBarManager.swift` | One `NSStatusItem` per folder, panel lifecycle |
 | `Sources/MenuBarFolders/Services/MenuBarPanel.swift` | The menu bar panel itself: corner, material, dismissal |
 | `Sources/MenuBarFolders/Services/AppDiscovery.swift` | Scans the app directories and external drives, reads `LSUIElement` |
+| `Sources/MenuBarFolders/Services/AppPresence.swift` | Which apps of the folder on screen are missing from disk, checked in the background |
 | `Sources/MenuBarFolders/Services/GridPaging.swift` | Page arithmetic and the scroll plumbing, with no views in it |
 | `Sources/MenuBarFolders/Services/UpdateChecker.swift` | The daily release check and the one notification per version |
 | `Sources/MenuBarFolders/Services/FolderIcons.swift` | The 138 SF Symbols in the picker's order, the symbol each earlier icon name became, and pasted SVGs, cached as `NSImage` |
 | `Sources/MenuBarFolders/Services/SVGRenderer.swift` | SVG elements and path data to `NSBezierPath` |
 | `Sources/MenuBarFolders/Views/AboutPanel.swift` | Brand book §10 About panel, `NSPanel` 300x260pt |
 | `Sources/MenuBarFolders/Views/AppGridCarousel.swift` | The paged app grid: arranging, swiping, remove badges, and the press monitor behind the hold |
+| `Sources/MenuBarFolders/Views/AppPickerView.swift` | Add Apps: the searchable list of installed apps, scanned in the background, and **Choose** for an app anywhere on disk |
 | `Sources/MenuBarFolders/Views/BrandSwitch.swift` | The sidebar switch: stock, brand tint, drawn edge on the margin |
+| `Sources/MenuBarFolders/Views/ContentView.swift` | The settings window: the sidebar beside the detail pane, and the new folder sheet |
 | `Sources/MenuBarFolders/Views/DragGrip.swift` | The two-column dot grip on reorderable rows |
-| `Sources/MenuBarFolders/Views/DropLanding.swift` | Glides a dropped app into its slot, by giving the drag image the slot's frame through SwiftUI's private drop view |
+| `Sources/MenuBarFolders/Views/DropLanding.swift` | Glides a dropped app or folder row into its place, by giving the drag image the place's frame through SwiftUI's private drop view |
 | `Sources/MenuBarFolders/Views/ExternalDrivesView.swift` | The drive scan switches, in the Settings section |
+| `Sources/MenuBarFolders/Views/FolderDetailView.swift` | The detail pane: the folder's header with Arrange and Add Apps, the Icon, Per row and Per page bar, and the app grid |
+| `Sources/MenuBarFolders/Views/FolderListView.swift` | The sidebar's folder rows: grip, glyph, name, eye and trash, and their drag to reorder |
+| `Sources/MenuBarFolders/Views/FolderPopoverView.swift` | The menu bar panel's content: header, paged app grid, page dots and footer, with the paging kept apart so a hover or a swipe redraws little |
+| `Sources/MenuBarFolders/Views/IconPickerView.swift` | The icon picker: the SF Symbols, searchable by name or by an earlier icon's name, and Paste SVG |
 | `Sources/MenuBarFolders/Views/LaunchAtLogin.swift` | Open at Login: one shared value read from macOS, and its switch in the panel footer and in the sidebar |
 | `Sources/MenuBarFolders/Views/PressedButtonStyle.swift` | The plain button: no hover state, 0.7 opacity only while pressed |
 | `Sources/MenuBarFolders/Views/ReorderDifference+Apply.swift` | Applies the move of a drag to reorder to a list, Apple's example |
@@ -229,24 +237,24 @@ shares.
 | `Sources/MenuBarFolders/Views/SidebarActionLabel.swift` | The icon and title of the sidebar's action rows, one width and one gap for all |
 | `Sources/MenuBarFolders/Views/SidebarSettingsView.swift` | The Settings section: one folding header over the drive scan, Open at Login and the update check |
 | `Sources/MenuBarFolders/Views/UpdateCheckerView.swift` | The update switch, status and Check Now |
-| `Sources/MenuBarFolders/Views/` | SwiftUI: settings window, pickers, panel content |
 | `Resources/` | `Info.plist`, app icon and the README screenshots |
 | `imperator.mk` | `make release`, the part every Imperator app shares |
 | `release-notes.md` | The notes for the next GitHub release |
-| `GATES.md` | The gate ledger of the 2026-12-20 brand book pass |
+| `GATES.md` | The gate ledger of the 2026-12-20 brand book pass and the performance round after it |
 
 The menu bar panel is drawn by `MenuBarPanel`, an `NSPanel`, rather than by `NSPopover`. macOS 27
 draws its own menu bar panels as plain rounded rectangles with no arrow and no open or close
 animation, and `NSPopover` draws neither that shape nor that corner and exposes no radius to set.
 `MenuBarPanel` is the class in section 6.1 of the Imperator brand book: a 16.75pt corner with a
 continuous curve, the corner of macOS 27.3's own menu bar panels, and a top edge that sits on the
-menu bar's bottom edge.
+menu bar's bottom edge. Like those panels, it opens and closes with no animation.
 
 The sidebar reorders with SwiftUI's own drag to reorder, `.reorderable()` on the rows and
 `.reorderContainer(for:)` around them, rather than with `List` and `.onMove`. On macOS a List
 reorders through a system drag session: a translucent copy of the row follows the pointer and an
 insertion line marks the target, while the rows themselves stay put until the drop. Here the row
-lifts and the others slide out of its way, and the new order is written once, on the drop. The
+lifts and the others slide out of its way. Let go and it glides into its place, and the new order is
+written once, on the drop. The
 **Move Up** and **Move Down** accessibility actions move a row without a pointer.
 
 The app grid works the same way, arranged as an iPhone home screen is. Holding an app, or pressing
@@ -263,11 +271,15 @@ left alone; a plain wheel reports none of that and gets its own rule, two detent
 it has. The settings window and the menu bar panel read those scrolls through the same local
 monitor: the app is made active when the panel opens, so the monitor sees the panel's scrolls too.
 
-Swift 6 language mode with `defaultIsolation(MainActor.self)`: everything is on the main actor
-unless it is marked `nonisolated`, and the compiler rejects data races instead of warning. The app
-scan is the one thing that runs off the main actor, because the picker runs it in a detached task
-while its progress view is up. `FolderStore` is `@Observable`, so a view is redrawn by the
-properties it actually read rather than by every change to the store.
+Swift 6 language mode with what Xcode 27 gives a new app: `defaultIsolation(MainActor.self)`,
+`NonisolatedNonsendingByDefault`, `InferIsolatedConformances` and `MemberImportVisibility`.
+Everything is on the main actor unless it is marked `nonisolated`, and the compiler rejects data
+races instead of warning. What waits on the disk or on a system service runs off the main actor, in
+`@concurrent` functions: the app scan, which closing the picker cancels, the list of drives, the
+check for missing apps, the icons loaded at launch and the Open at Login status. Every image drawn
+in code is made in a `nonisolated` function, because AppKit calls its drawing handler on whatever
+thread draws the image. `FolderStore` is `@Observable`, so a view is redrawn by the properties it
+actually read rather than by every change to the store.
 
 A SwiftPM executable with no dependencies. `LSUIElement` is true, so there is no Dock icon; the
 status items are the entire interface. `MenuBarManager` keys each status item's click back to its

@@ -6,7 +6,10 @@ import AppKit
 /// that tail, so neither arm touches the circle. Strokes on a 24-unit grid with round
 /// caps and joins, as a template image, so it takes the colour of the text next to it.
 enum ResetIcon {
-    static let image: NSImage = {
+    static let image = make()
+
+    /// `nonisolated`, so the drawing handler is too: AppKit calls an image's drawing handler on whatever thread draws the image (NSImage.h), and a handler formed in main actor code traps off the main thread.
+    nonisolated private static func make() -> NSImage {
         let image = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { _ in
             let path = NSBezierPath()
             let centre = NSPoint(x: 12, y: 12)
@@ -30,5 +33,5 @@ enum ResetIcon {
         }
         image.isTemplate = true
         return image
-    }()
+    }
 }

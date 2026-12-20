@@ -15,6 +15,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.setValue("Imperator MenuBarFolders", forKey: "processName")
 
         store = FolderStore()
+        // Every folder's icons, loaded off the main thread before the first panel opens.
+        AppEntry.warmIcons(for: store.folders.flatMap { $0.apps.map(\.path) })
         menuBarManager = MenuBarManager(store: store, appDelegate: self)
         menuBarManager.syncStatusItems()
         setupMainMenu()
@@ -101,6 +103,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettingsWindow(showing folderID: UUID? = nil) {
         if let folderID { store.folderToShowInSettings = folderID }
         if let window = settingsWindow {
+            // Its content went when it closed: a reopened window gets a fresh one, in
+            // the frame it had.
+            if window.contentView == nil {
+                let frame = window.frame
+                window.contentView = NSHostingView(rootView: ContentView().environment(store))
+                window.setFrame(frame, display: false)
+            }
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -126,5 +135,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         settingsWindow = window
+        // Closing the window takes its content with it, so SwiftUI's onDisappear removes
+        // the grid's event monitors and the drive observers. They stayed until quit, and
+        // an Escape monitor left by a window closed while arranging took Escape from every
+        // panel.
+        _ = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak window] _ in
+            MainActor.assumeIsolated { window?.contentView = nil }
+        }
     }
 }

@@ -54,9 +54,10 @@ Full checklist:
 ## Architecture
 
 - **SPM** (Package.swift): swift-tools-version 6.4 with `swiftLanguageMode(.v6)`,
-  `defaultIsolation(MainActor.self)` and `NonisolatedNonsendingByDefault`, deployment target macOS 27.3.
-  Everything is `@MainActor` unless it says `nonisolated`, and the compiler rejects data races rather
-  than warning about them
+  `defaultIsolation(MainActor.self)`, `NonisolatedNonsendingByDefault`, `InferIsolatedConformances`
+  and `MemberImportVisibility` (the brand book's house Swift set), deployment target macOS 27.3.
+  Everything is `@MainActor` unless it says `nonisolated` or `@concurrent`, and the compiler rejects
+  data races rather than warning about them
 - **LSUIElement**: menu bar only, no dock icon
 - **MVVM**: FolderStore (`@Observable`) → Views, read with `@Environment(FolderStore.self)`
 - **Persistence**: `~/Library/Application Support/MenuBarFolders/folders.json`, read by
@@ -143,15 +144,38 @@ Full checklist:
   transaction and sets the slide into slot wobbling.
   `GridPaging.swift` holds the parts with no view in them, `GridMetrics`, `pageCount` and
   `PageSwipeAccumulator`, so the arithmetic can be compiled and exercised on its own
-- **Drop landing**: `DropLanding` glides a dropped app into its slot. On macOS 27.3 SwiftUI's
-  reorder asks AppKit to animate the drop (`animatesToDestination` is already true) but leaves the
-  drag image's frame where the pointer let go, so the image stood still for 0.3 s over an empty
-  slot and the icon then jumped in. The grid's move sets `DropLanding.target`, the slot's centre in
-  window coordinates, and `performDragOperation(_:)` of SwiftUI's private drop view
-  (`_PlatformDraggingDestinationView`, found in the window's views when a drag enters the grid) is
-  wrapped at runtime to give the image that frame after SwiftUI's own has run. This is private API
-  (brand book 7.18): never delete it as dead code, and never let anything depend on it. If a later
-  macOS renames the view, nothing is wrapped and a drop lands with the jump again
+- **Drop landing**: `DropLanding` glides a dropped app into its slot in the grid and a dropped
+  folder row into its place in the sidebar. On macOS 27.3 SwiftUI's reorder asks AppKit to animate
+  the drop (`animatesToDestination` is already true) but leaves the drag image's frame where the
+  pointer let go, so the image stood still for 0.3 s over an empty place and the item then jumped
+  in. The reorder's move sets `DropLanding.target`, the place's centre in SwiftUI's global space (on
+  macOS the window's, from its top left corner with the title bar included, not the hosting
+  view's). The grid works it out from its slots; the sidebar from `RowFrames`, each row's frame
+  recorded with `onGeometryChange` and frozen when the drag comes in, because the other rows slide
+  while it is held. `performDragOperation(_:)` of SwiftUI's private drop view
+  (`_PlatformDraggingDestinationView`, found in the app's windows when a drag enters a reorder
+  container) is wrapped at runtime to give the image that frame after SwiftUI's own has run; a place
+  scrolled out of sight is left alone. This is private API (brand book 7.18): never delete it as
+  dead code, and never let anything depend on it. If a later macOS renames the view, nothing is
+  wrapped and a drop lands with the jump again
+- **Off the main thread** (performance round, 2026-12-20): what waits on the disk or a service runs
+  in `@concurrent` functions or tasks, never on main, because `NonisolatedNonsendingByDefault` runs
+  a plain `nonisolated async` function on its caller's actor: whether an app is missing
+  (`AppPresence`, checked when the folder's apps change, on activation and on mount or unmount, an
+  app counting as present until it answers), the icons warmed at launch (`AppEntry.warmIcons`), the
+  Open at Login status (one observer in `LaunchAtLogin`, plus one read when a switch appears), the
+  picker's scan (awaited from `.task`, so closing the sheet cancels it) and the drive list. Each was
+  checked with a probe of `Thread.isMainThread`. Every image drawn in code is made in a `nonisolated`
+  function (`ResetIcon.make`, `FolderIcons.fitted` and `makePreviewImage`, `SVGRenderer`): AppKit
+  calls a drawing handler on whatever thread draws the image, and one made in main actor code traps
+  off main (brandbook 7.21)
+- **Panel redraws**: the panel's hover is each `PanelAppCell`'s own state, and a swipe's offset is
+  read only by `PageStrip`, both through `PanelPager`. A hover sweep over three icons, four passes,
+  drew 198 cells with the hover and the offset on the panel and 18 after. The settings window's
+  content is dropped when it closes, so its monitors go with it, and the arranging Escape monitor
+  answers only its own window. `AppEntry ==` and `MenuBarFolder ==` compare the id alone, so a view
+  that receives them must not be made equatable on them: SwiftUI would keep a renamed app or folder
+  on screen under its old name. That is why `PanelAppCell` takes the name apart from the app
 - **Sideways swipe**: three ways in, because a panel has to answer a trackpad, a mouse wheel and a
   click-drag. A trackpad reports a gesture, so a page turn is a horizontal swipe, one per gesture,
   with the momentum tail ignored and vertical scrolling left alone. A plain wheel reports no phase,
@@ -235,8 +259,12 @@ Full checklist:
   `NSApp.activate(ignoringOtherApps: true)` and `panel.makeKey()`
 - `MenuBarPanel` owns dismissal: its own global mouse-down monitor, a local mouse-down monitor that
   closes it on a click in another of the app's own windows (the settings window, say), and a local
-  keyDown monitor for Escape, plus `onClose` so the owner can clear `activePopoverID`. MenuBarManager
-  writes none of that by hand, and has no monitor code of its own
+  keyDown monitor for Escape, an observer that closes it when the app resigns active (Cmd-Tab,
+  another app in front; `hidesOnDeactivate` is false, so a panel AppKit hid never keeps its
+  monitors), plus `onClose` so the owner can clear `activePopoverID`. MenuBarManager writes none of
+  that by hand, and has no monitor code of its own. The resign close skips only while the mouse
+  button is down over the status item, because a click on the item resigns the app before the
+  item's action arrives
 - Outside is decided from `NSEvent.mouseLocation`, never from the monitor having fired. A global
   monitor is documented to see only other apps' events, but the first click into an inactive
   `.accessory` app reaches it too, so closing on every event shut the panel before the click landed
@@ -255,13 +283,13 @@ MenuBarManager creates one NSStatusItem per folder → click shows a MenuBarPane
 ```
 imperator.mk              # `make release`, shared by every Imperator app, generated from the brand book
 release-notes.md          # The GitHub release notes, written before each release
-GATES.md                  # The gate ledger of the 2026-12-20 brand book pass
+GATES.md                  # The gate ledger of the 2026-12-20 brand book pass and performance round
 Sources/MenuBarFolders/
   main.swift              # App bootstrap (.accessory), forced dark mode + red accent
   AppDelegate.swift       # Lifecycle, settings window, app menu with Cmd+Q
   AppColors.swift         # Centralized brand color (AppColors.brand)
   Models/                 # MenuBarFolder, AppEntry (Codable)
-  Services/               # FolderStore, FolderFile, MenuBarManager, MenuBarPanel, AppDiscovery, GridPaging, UpdateChecker, FolderIcons, SVGRenderer
+  Services/               # FolderStore, FolderFile, MenuBarManager, MenuBarPanel, AppDiscovery, AppPresence, GridPaging, UpdateChecker, FolderIcons, SVGRenderer
   Views/                  # ContentView, FolderList/Detail, AppGridCarousel, AppPicker, IconPicker, Popover, LaunchAtLogin, SidebarSettings, SidebarActionLabel, BrandSwitch, PressedButtonStyle, ResetIcon, ReorderDifference+Apply, DropLanding, UpdateCheckerView, AboutPanel
 ```
 
@@ -338,9 +366,11 @@ Key rules:
   Download, are plain text in `PressedButtonStyle` rather than stock `Button`s, because the forced
   accent would make a stock button's label red
 - **Open at Login**: brand book §7.2, defined in LaunchAtLogin.swift. `LaunchAtLogin` is one shared
-  `@Observable` value for the whole app, read from `SMAppService.mainApp.status` whenever a switch
-  shows: when the view appears and when the app becomes active, because the sidebar copy lives as
-  long as the settings window and System Settings can change the login item meanwhile. Both
+  `@Observable` value for the whole app, read from `SMAppService.mainApp.status` off the main thread
+  whenever a switch shows: when the view appears, and through one app-wide observer when the app
+  becomes active, because the sidebar copy lives as long as the settings window and System
+  Settings can change the login item meanwhile. Each read takes a ticket, so a read started before
+  a click cannot land after it and turn the switch back. Both
   switches read it: `LaunchAtLoginToggle` in the panel footer, the label and the switch side by
   side on the left beside Settings, About and Quit, and `LaunchAtLoginRow` in the sidebar, the
   label left and a `BrandSwitch` at the row's end like every other row there. A click registers in
@@ -371,9 +401,11 @@ Key rules:
 
 ## Conventions
 
-- `defaultIsolation(MainActor.self)` makes @MainActor the default; only `nonisolated` is worth
-  writing. `AppDiscovery`, `VolumeScanSettings` and `DiscoveredApp` are `nonisolated` because the
-  picker scans in a detached task. `MenuBarPanel` has an `isolated deinit`, so its
+- `defaultIsolation(MainActor.self)` makes @MainActor the default; only `nonisolated` and
+  `@concurrent` are worth writing. `AppDiscovery`, `VolumeScanSettings` and `DiscoveredApp` are
+  `nonisolated` because the picker's scan and the drive list run off the main actor, in the
+  `@concurrent` `scanInstalledApps()` and `scanExternalVolumes()`. The picker awaits its scan
+  straight from `.task`, so closing the picker cancels it. `MenuBarPanel` has an `isolated deinit`, so its
   `stopMonitoring()` stays on the main actor with the monitors it removes
 - English only in filenames, comments, UI strings, and file content
 - Commit messages in English

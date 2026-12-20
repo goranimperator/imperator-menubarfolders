@@ -29,14 +29,8 @@ struct SidebarSettingsView: View {
     /// Under the last option.
     private static let contentBottom: CGFloat = 12
 
-    @State private var isExpanded: Bool
+    @State private var isExpanded = false
     @State private var checker = UpdateChecker.shared
-
-    /// `startsExpanded` exists so a render can show the open state without a
-    /// click. The app never passes it.
-    init(startsExpanded: Bool = false) {
-        _isExpanded = State(initialValue: startsExpanded)
-    }
 
     var body: some View {
         VStack(spacing: 0) {

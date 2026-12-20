@@ -76,6 +76,7 @@ final class FolderStore {
     }
 
     func deleteFolder(_ folder: MenuBarFolder) {
+        FolderIcons.forgetCustomIcons(of: folder.id)
         folders.removeAll { $0.id == folder.id }
         reindex()
         save()
@@ -97,17 +98,23 @@ final class FolderStore {
 
     func updateIcon(for folder: MenuBarFolder, iconName: String, customSVG: String? = nil) {
         guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        FolderIcons.forgetCustomIcons(of: folder.id)
         folders[idx].iconName = iconName
         folders[idx].customSVG = customSVG
         save()
         syncMenuBar()
     }
 
-    func addApp(to folder: MenuBarFolder, app: AppEntry) {
+    /// Adds what is not in the folder yet and saves once, however many apps were picked:
+    /// a save encodes and writes every folder.
+    func addApps(_ apps: [AppEntry], to folder: MenuBarFolder) {
         guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        guard !folders[idx].apps.contains(where: { $0.bundleIdentifier == app.bundleIdentifier }) else { return }
-        folders[idx].apps.append(app)
-        save()
+        var added = false
+        for app in apps where !folders[idx].apps.contains(where: { $0.bundleIdentifier == app.bundleIdentifier }) {
+            folders[idx].apps.append(app)
+            added = true
+        }
+        if added { save() }
     }
 
     func removeApp(from folder: MenuBarFolder, app: AppEntry) {
@@ -119,7 +126,10 @@ final class FolderStore {
     func renameApp(in folder: MenuBarFolder, app: AppEntry, to newName: String) {
         guard let fIdx = folders.firstIndex(where: { $0.id == folder.id }),
               let aIdx = folders[fIdx].apps.firstIndex(where: { $0.bundleIdentifier == app.bundleIdentifier }) else { return }
-        folders[fIdx].apps[aIdx].customName = newName.isEmpty ? nil : newName
+        let customName = newName.isEmpty ? nil : newName
+        // A label field that loses focus commits whatever it holds, changed or not.
+        guard folders[fIdx].apps[aIdx].customName != customName else { return }
+        folders[fIdx].apps[aIdx].customName = customName
         save()
     }
 
@@ -138,6 +148,7 @@ final class FolderStore {
     func updateIconSize(for folder: MenuBarFolder, size: Int) {
         guard MenuBarFolder.iconSizes.contains(size),
               let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        FolderIcons.forgetCustomIcons(of: folder.id)
         folders[idx].menuBarIconSize = size
         save()
         syncMenuBar()

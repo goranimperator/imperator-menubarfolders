@@ -78,8 +78,13 @@ enum FolderIcons {
 
     /// What the picker's search matches for `symbol`: its own name and its old one.
     static func searchTerms(for symbol: String) -> [String] {
-        [symbol] + formerNames.compactMap { $0.value == symbol ? $0.key : nil }
+        [symbol] + (oldNames[symbol] ?? [])
     }
+
+    /// `formerNames` turned around once, so a keystroke in the search does not walk every
+    /// old name for every symbol.
+    private static let oldNames: [String: [String]] = Dictionary(grouping: formerNames, by: \.value)
+        .mapValues { $0.map(\.key) }
 
     private static var cache: [String: NSImage] = [:]
 
@@ -112,6 +117,12 @@ enum FolderIcons {
         guard let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return nil }
         let ink = inkBounds(of: symbol, key: "\(symbolName)-\(size)")
+        return fitted(symbol, ink: ink, size: size, color: color)
+    }
+
+    /// `symbol`'s `ink` fitted in a `size` square. `nonisolated`, so the drawing handler is
+    /// too: AppKit calls an image's drawing handler on whatever thread draws the image (NSImage.h), and a handler formed in main actor code traps off the main thread.
+    nonisolated private static func fitted(_ symbol: NSImage, ink: NSRect, size: CGFloat, color: NSColor?) -> NSImage {
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             let box = rect.insetBy(dx: size * 2 / 24, dy: size * 2 / 24)
             let scale = min(box.width / ink.width, box.height / ink.height)
@@ -167,30 +178,50 @@ enum FolderIcons {
         return ink
     }
 
-    /// Pasted SVGs, kept apart from the built-in icons because the key holds the whole markup and the
-    /// icon picker builds one per keystroke. A row that redraws on hover used to decode its SVG
-    /// again and hand SwiftUI a new image each time, which showed as a flash. A markup that does not
-    /// decode is remembered too, or each redraw would try it again. The images are shared, so callers
-    /// must not change their `size` or `isTemplate`. One entry is dropped when it grows past a few
-    /// dozen, never the whole cache, so the icons on screen keep their image while someone types.
+    /// Pasted SVGs, kept apart from the built-in icons. A row that redraws on hover used to decode
+    /// its SVG again and hand SwiftUI a new image each time, which showed as a flash. A markup that
+    /// does not decode is remembered too, or each redraw would try it again. The images are shared,
+    /// so callers must not change their `size` or `isTemplate`.
+    ///
+    /// A folder's icon is keyed by the folder and its markup's length, never by the markup: a
+    /// pasted SVG can carry a megabyte of base64, and hashing it on every lookup cost as much as
+    /// drawing it. `FolderStore` forgets a folder's entries when its icon or size changes or the
+    /// folder goes. The icon picker's previews, one per keystroke, are drawn without the cache.
+    /// When it is full, the entry used longest ago goes, so the icons on screen keep their image.
     private struct CustomKey: Hashable {
         let kind: String
         let size: CGFloat
         let color: String
-        let svg: String
+        let folder: UUID
+        let length: Int
     }
-    private static var customCache: [CustomKey: NSImage?] = [:]
-    /// Markup past this length is drawn without being kept: a megabyte of base64 would be hashed on
-    /// every lookup and held until it was evicted.
-    private static let largestCachedSVG = 20_000
+    private struct CustomEntry {
+        let image: NSImage?
+        var lastUse: Int
+    }
+    private static var customCache: [CustomKey: CustomEntry] = [:]
+    private static var useCount = 0
+    private static let customCacheLimit = 48
 
     private static func cachedCustom(_ key: CustomKey, make: () -> NSImage?) -> NSImage? {
-        guard key.svg.utf8.count <= largestCachedSVG else { return make() }
-        if let hit = customCache[key] { return hit }
+        useCount += 1
+        if var hit = customCache[key] {
+            hit.lastUse = useCount
+            customCache[key] = hit
+            return hit.image
+        }
         let image = make()
-        if customCache.count >= 48, let victim = customCache.keys.first { customCache.removeValue(forKey: victim) }
-        customCache[key] = .some(image)
+        if customCache.count >= customCacheLimit,
+           let victim = customCache.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
+            customCache.removeValue(forKey: victim)
+        }
+        customCache[key] = CustomEntry(image: image, lastUse: useCount)
         return image
+    }
+
+    /// Drops every image of `folder`'s pasted SVG.
+    static func forgetCustomIcons(of folder: UUID) {
+        customCache = customCache.filter { $0.key.folder != folder }
     }
 
     /// Two colors that look the same share a key; dynamic colors are resolved to sRGB first.
@@ -199,8 +230,9 @@ enum FolderIcons {
         return "\(c.redComponent),\(c.greenComponent),\(c.blueComponent),\(c.alphaComponent)"
     }
 
-    static func statusBarImageFromSVG(_ svg: String, size: CGFloat = 18) -> NSImage? {
-        cachedCustom(CustomKey(kind: "status", size: size, color: "", svg: svg)) { makeStatusBarImage(svg, size: size) }
+    static func statusBarImageFromSVG(_ svg: String, folder: UUID, size: CGFloat = 18) -> NSImage? {
+        let key = CustomKey(kind: "status", size: size, color: "", folder: folder, length: svg.utf8.count)
+        return cachedCustom(key) { makeStatusBarImage(svg, size: size) }
     }
 
     private static func makeStatusBarImage(_ svg: String, size: CGFloat) -> NSImage? {
@@ -216,11 +248,14 @@ enum FolderIcons {
     /// `color`. The hand-written parser below only understands simple stroked shapes on a
     /// 24x24 grid, so a pasted SVG with a `viewBox`, `<use>`, `transform` or filled paths came out
     /// as a stray fragment. It stays as the fallback for markup the system cannot read.
-    static func previewImageFromSVG(_ svg: String, size: CGFloat = 24, color: NSColor = .white) -> NSImage? {
-        cachedCustom(CustomKey(kind: "preview", size: size, color: colorKey(color), svg: svg)) { makePreviewImage(svg, size: size, color: color) }
+    static func previewImageFromSVG(_ svg: String, folder: UUID, size: CGFloat = 24, color: NSColor = .white) -> NSImage? {
+        let key = CustomKey(kind: "preview", size: size, color: colorKey(color), folder: folder, length: svg.utf8.count)
+        return cachedCustom(key) { makePreviewImage(svg, size: size, color: color) }
     }
 
-    private static func makePreviewImage(_ svg: String, size: CGFloat, color: NSColor) -> NSImage? {
+    /// A preview of markup that belongs to no folder yet, the icon picker's: drawn every time.
+    /// `nonisolated`, so the drawing handler is too: AppKit calls an image's drawing handler on whatever thread draws the image (NSImage.h), and a handler formed in main actor code traps off the main thread.
+    nonisolated static func makePreviewImage(_ svg: String, size: CGFloat, color: NSColor) -> NSImage? {
         let normalized = svg.replacingOccurrences(of: "currentColor", with: "#000")
         if let data = normalized.data(using: .utf8), let source = NSImage(data: data) {
             let target = NSSize(width: size, height: size)
@@ -235,13 +270,13 @@ enum FolderIcons {
         return SVGRenderer.render(elements: elements, size: size, strokeWidth: 2.0 * (size / 24.0), color: color)
     }
 
-    static func parseSVGString(_ svg: String) -> [SVGRenderer.Element]? {
+    nonisolated static func parseSVGString(_ svg: String) -> [SVGRenderer.Element]? {
         let tags = extractSVGElements(from: svg)
         let elements = tags.compactMap { SVGRenderer.parseElement($0) }
         return elements.isEmpty ? nil : elements
     }
 
-    private static func extractSVGElements(from svg: String) -> [String] {
+    nonisolated private static func extractSVGElements(from svg: String) -> [String] {
         var results: [String] = []
         let tags = ["path", "circle", "rect", "line", "polyline", "polygon", "ellipse"]
         for tag in tags {
@@ -266,7 +301,7 @@ enum FolderIcons {
 /// colour it is drawn in. The popover header uses the same glyph as the status item,
 /// the way imperator-widget-clock and the other popover apps do.
 func folderStatusIcon(_ folder: MenuBarFolder, size: CGFloat = 16) -> NSImage? {
-    if let svg = folder.customSVG, let img = FolderIcons.statusBarImageFromSVG(svg, size: size) {
+    if let svg = folder.customSVG, let img = FolderIcons.statusBarImageFromSVG(svg, folder: folder.id, size: size) {
         return img
     }
     return FolderIcons.statusBarImage(named: folder.iconName, size: size)
@@ -274,7 +309,7 @@ func folderStatusIcon(_ folder: MenuBarFolder, size: CGFloat = 16) -> NSImage? {
 }
 
 func folderPreviewIcon(_ folder: MenuBarFolder, size: CGFloat = 24) -> NSImage? {
-    if let svg = folder.customSVG, let img = FolderIcons.previewImageFromSVG(svg, size: size) {
+    if let svg = folder.customSVG, let img = FolderIcons.previewImageFromSVG(svg, folder: folder.id, size: size) {
         return img
     }
     return FolderIcons.previewImage(named: folder.iconName, size: size)
