@@ -54,6 +54,10 @@ struct FolderListView: View {
                 }
             }
         }
+        // A scroll during a drag moves every place a row can land in (book 7.18).
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
+            rowFrames.scrollOffset = y
+        }
         .frame(minWidth: 200)
         .alert("Delete folder?", isPresented: $showDeleteAlert, presenting: folderToDelete) { folder in
             Button("Delete", role: .destructive) {
@@ -140,10 +144,8 @@ struct FolderListView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // The fill rides on the content. 6pt is the radius brand book 13
         // specifies for rows.
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(isSelected ? AppColors.tileFill : Color.clear)
-        )
+        .background { RoundedRectangle(cornerRadius: 6)
+                .fill(isSelected ? AppColors.tileFill : Color.clear) }
         // Outer padding: the visible whitespace around the fill.
         .padding(.horizontal, Self.gap)
         .padding(.vertical, Self.gap / 2)

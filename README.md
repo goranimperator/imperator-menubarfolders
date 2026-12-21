@@ -72,7 +72,7 @@ The settings window is where folders are built:
 |---------|--------------|
 | Add Folder | Create a folder |
 | Folder icon | Open the icon picker: 138 SF Symbols, searchable, or paste your own SVG |
-| Double-click the folder name | Rename the folder; the name is also the menu bar icon's tooltip |
+| Double-click the folder name | Rename the folder; the name is also the menu bar icon's tooltip. Return or a click elsewhere saves, Escape keeps the old name |
 | Icon | Size of the folder's menu bar icon: any size from 12 to 22 pt, 18 by default |
 | Per row | 2 to 6 apps per row in the panel |
 | Per page | How many apps one page holds before the grid pages sideways |
@@ -81,7 +81,7 @@ The settings window is where folders are built:
 | Choose | Pick an app anywhere on disk, for anything the scan does not reach |
 | Scan drives for apps | Look for apps on mounted external drives, with one switch per drive under it |
 | Check for updates | Ask GitHub once a day for a newer release; **Check Now** asks straight away |
-| Double-click an app | Give it a custom label |
+| Double-click an app | Give it a custom label. Return or a click elsewhere saves, Escape keeps the old label |
 | Eye | Hide a folder from the menu bar, or bring it back |
 | Drag | Reorder folders in the sidebar, or, while arranging, apps in the grid: the row or icon lifts and the rest slide out of its way. The menu bar icons follow the sidebar order |
 
@@ -216,6 +216,8 @@ shares.
 | `Sources/MenuBarFolders/Services/AppPresence.swift` | Which apps of the folder on screen are missing from disk, checked in the background |
 | `Sources/MenuBarFolders/Services/GridPaging.swift` | Page arithmetic and the scroll plumbing, with no views in it |
 | `Sources/MenuBarFolders/Services/UpdateChecker.swift` | The daily release check and the one notification per version |
+| `Sources/MenuBarFolders/URL+FileSystemPath.swift` | `URL.fileSystemPath`: a path as the old `path` property gave it, decoded and with no trailing slash |
+| `Sources/MenuBarFolders/Views/ClickAwayEndsEditing.swift` | A click outside a name field ends the edit, so the click saves it |
 | `Sources/MenuBarFolders/Services/FolderIcons.swift` | The 138 SF Symbols in the picker's order, the symbol each earlier icon name became, and pasted SVGs, cached as `NSImage` |
 | `Sources/MenuBarFolders/Services/SVGRenderer.swift` | SVG elements and path data to `NSBezierPath` |
 | `Sources/MenuBarFolders/Views/AboutPanel.swift` | Brand book §10 About panel, `NSPanel` 300x260pt |

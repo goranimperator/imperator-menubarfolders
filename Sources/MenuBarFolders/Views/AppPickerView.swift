@@ -41,8 +41,8 @@ struct AppPickerView: View {
                     .textFieldStyle(.plain)
             }
             .padding(8)
-            .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(8)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(.rect(cornerRadius: 8))
             .padding(.horizontal)
             .padding(.bottom, 8)
 
@@ -137,7 +137,7 @@ struct AppPickerView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                        .background { Capsule().fill(Color.secondary.opacity(0.15)) }
                 }
             }
 

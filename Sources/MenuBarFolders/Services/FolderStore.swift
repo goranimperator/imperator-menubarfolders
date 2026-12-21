@@ -33,9 +33,9 @@ final class FolderStore {
             self.storageURL = storageURL
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            let dir = appSupport.appendingPathComponent("MenuBarFolders")
+            let dir = appSupport.appending(path: "MenuBarFolders", directoryHint: .checkFileSystem)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            self.storageURL = dir.appendingPathComponent("folders.json")
+            self.storageURL = dir.appending(path: "folders.json", directoryHint: .checkFileSystem)
         }
         load()
     }

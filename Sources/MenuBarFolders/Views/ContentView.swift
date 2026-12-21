@@ -129,14 +129,15 @@ struct NewFolderSheet: View {
                         Image(nsImage: img)
                             .frame(width: 36, height: 36)
                             .background(AppColors.tileFill)
-                            .cornerRadius(8)
+                            .clipShape(.rect(cornerRadius: 8))
                     }
                 }
                 .buttonStyle(PressedButtonStyle())
                 .help("Change icon")
 
                 TextField("Folder name", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.bordered)
+                    .textInputBorderShape(.roundedRectangle)
             }
 
             HStack {

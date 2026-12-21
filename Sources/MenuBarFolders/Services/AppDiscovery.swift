@@ -92,7 +92,7 @@ nonisolated enum AppDiscovery {
 
         if VolumeScanSettings.scanExternalDrives {
             for volume in scannableVolumes() {
-                collectApps(in: volume.path, into: &urls, depthRemaining: volumeScanDepth, visited: &visited)
+                collectApps(in: volume.fileSystemPath, into: &urls, depthRemaining: volumeScanDepth, visited: &visited)
             }
         }
 
@@ -123,7 +123,7 @@ nonisolated enum AppDiscovery {
     /// too long, and the first fix, skipping every symlinked folder, hid the legitimate ones.
     static func collectApps(in dir: String, into urls: inout [URL], depthRemaining: Int?, visited: inout Set<String>) {
         let fm = FileManager.default
-        guard visited.insert(URL(fileURLWithPath: dir).resolvingSymlinksInPath().path).inserted else { return }
+        guard visited.insert(URL(filePath: dir, directoryHint: .checkFileSystem).resolvingSymlinksInPath().fileSystemPath).inserted else { return }
 
         // String-based API, so Cryptex symlinks on macOS Sequoia+ are seen (brand book §22.1)
         guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return }
@@ -134,7 +134,7 @@ nonisolated enum AppDiscovery {
             let fullPath = (dir as NSString).appendingPathComponent(entry)
 
             if entry.hasSuffix(".app") {
-                urls.append(URL(fileURLWithPath: fullPath))
+                urls.append(URL(filePath: fullPath, directoryHint: .checkFileSystem))
                 continue
             }
 
@@ -156,9 +156,9 @@ nonisolated enum AppDiscovery {
         guard let bundle = Bundle(url: resolved),
               let bundleID = bundle.bundleIdentifier else { return nil }
 
-        let name = FileManager.default.displayName(atPath: url.path)
+        let name = FileManager.default.displayName(atPath: url.fileSystemPath)
             .replacingOccurrences(of: ".app", with: "")
-        let icon = NSWorkspace.shared.icon(forFile: resolved.path)
+        let icon = NSWorkspace.shared.icon(forFile: resolved.fileSystemPath)
         icon.size = NSSize(width: 32, height: 32)
 
         return DiscoveredApp(
@@ -224,7 +224,7 @@ nonisolated enum AppDiscovery {
         AppEntry(
             bundleIdentifier: app.bundleIdentifier,
             name: app.name,
-            path: app.url.path,
+            path: app.url.fileSystemPath,
             isMenuBarApp: app.isMenuBarApp
         )
     }

@@ -365,14 +365,22 @@ struct AppGridCarousel: View {
                 }
 
             if editingAppId == app.id {
-                TextField("Label", text: $editingText, onCommit: {
+                TextField("Label", text: $editingText)
+                .onSubmit {
                     commitLabel(for: app)
                     editingAppId = nil
-                })
-                .textFieldStyle(.roundedBorder)
+                }
+                .textFieldStyle(.bordered)
+                .textInputBorderShape(.roundedRectangle)
                 .font(.caption)
                 .frame(maxWidth: metrics.cellWidth - 4)
                 .focused($isLabelFieldFocused)
+                // Focused once the field is in the window (brandbook 19).
+                .onAppear { isLabelFieldFocused = true }
+                // Escape keeps the old label (brandbook 19).
+                .onExitCommand { editingAppId = nil }
+                // A click anywhere else saves it (brandbook 19).
+                .clickAwayEndsEditing()
             } else {
                 HStack(spacing: 10) {
                     Text(app.displayName)
@@ -383,9 +391,6 @@ struct AppGridCarousel: View {
                         .onTapGesture(count: 2) {
                             editingText = app.displayName
                             editingAppId = app.id
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                isLabelFieldFocused = true
-                            }
                         }
 
                     if app.customName != nil {

@@ -64,22 +64,31 @@ struct FolderDetailView: View {
                     Image(nsImage: img)
                         .frame(width: 44, height: 44)
                         .background(AppColors.tileFill)
-                        .cornerRadius(10)
+                        .clipShape(.rect(cornerRadius: 10))
                 }
             }
             .buttonStyle(PressedButtonStyle())
             .help("Change icon")
 
             if isEditingName {
-                TextField("Name", text: $editingName, onCommit: commitRename)
-                .textFieldStyle(.roundedBorder)
+                TextField("Name", text: $editingName)
+                .onSubmit(commitRename)
+                .textFieldStyle(.bordered)
+                .textInputBorderShape(.roundedRectangle)
                 .font(.system(size: 18, weight: .semibold))
                 .focused($nameFieldFocused)
                 .onAppear {
                     editingName = folder.name
-                    // Brandbook 19: focus after a short delay, once the field exists.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { nameFieldFocused = true }
+                    // Focused once the field is in the window (brandbook 19).
+                    nameFieldFocused = true
                 }
+                // Escape keeps the old name (brandbook 19).
+                .onExitCommand {
+                    isEditingName = false
+                    editingFolderID = nil
+                }
+                // A click anywhere else saves it (brandbook 19).
+                .clickAwayEndsEditing()
                 // Clicking anywhere else commits too. It used to commit only on Return, so
                 // clicking away left the field open with the old name stored.
                 .onChange(of: nameFieldFocused) { _, focused in
@@ -223,11 +232,12 @@ struct FolderDetailView: View {
                 // Without this the label wrapped to one character per line when
                 // the window sat at its minimum width.
                 .fixedSize()
-            Picker("", selection: selection) {
+            Picker(title, selection: selection) {
                 ForEach(options, id: \.self) { n in
                     Text("\(n)").tag(n)
                 }
             }
+            .labelsHidden()
             .frame(width: width)
             // Same reason as the header buttons: the forced accent would make
             // the number red.
@@ -257,10 +267,8 @@ struct FolderDetailView: View {
             }
         }
         .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
-        )
+        .background { RoundedRectangle(cornerRadius: 4)
+                .stroke(Color.secondary.opacity(0.3), lineWidth: 1) }
         .help("\(folder.itemsPerPage) apps per page, \(folder.columnsPerRow) per row")
     }
 

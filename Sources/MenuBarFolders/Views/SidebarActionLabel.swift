@@ -25,6 +25,6 @@ struct SidebarActionLabel: View {
             Text(title)
         }
         .font(.system(size: 13))
-        .foregroundColor(.secondary)
+        .foregroundStyle(.secondary)
     }
 }

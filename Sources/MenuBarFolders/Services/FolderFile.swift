@@ -32,7 +32,7 @@ enum FolderFile {
 
     static func load(from url: URL, now: Date = Date()) -> FolderFileResult {
         var result = FolderFileResult()
-        guard FileManager.default.fileExists(atPath: url.path) else { return result }
+        guard FileManager.default.fileExists(atPath: url.fileSystemPath) else { return result }
 
         let data: Data
         do {
@@ -93,16 +93,16 @@ enum FolderFile {
         into result: inout FolderFileResult, blocksOnFailure: Bool = true
     ) {
         let dir = url.deletingLastPathComponent()
-        let existing = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+        let existing = ((try? FileManager.default.contentsOfDirectory(atPath: dir.fileSystemPath)) ?? [])
             .filter { $0.hasPrefix(prefix) }
-        if let same = existing.first(where: { (try? Data(contentsOf: dir.appendingPathComponent($0))) == data }) {
-            result.backupURL = dir.appendingPathComponent(same)
+        if let same = existing.first(where: { (try? Data(contentsOf: dir.appending(path: $0, directoryHint: .checkFileSystem))) == data }) {
+            result.backupURL = dir.appending(path: same, directoryHint: .checkFileSystem)
             return
         }
 
-        let backup = dir.appendingPathComponent("\(prefix)\(Int(now.timeIntervalSince1970)).json")
+        let backup = dir.appending(path: "\(prefix)\(Int(now.timeIntervalSince1970)).json", directoryHint: .checkFileSystem)
         do {
-            if FileManager.default.fileExists(atPath: backup.path) {
+            if FileManager.default.fileExists(atPath: backup.fileSystemPath) {
                 try FileManager.default.removeItem(at: backup)
             }
             try FileManager.default.copyItem(at: url, to: backup)

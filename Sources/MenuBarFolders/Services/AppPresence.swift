@@ -15,7 +15,11 @@ final class AppPresence {
     private(set) var missing: Set<String> = []
     @ObservationIgnored private var paths: [String] = []
     @ObservationIgnored private var generation = 0
+    /// Mount and unmount have no typed message (macOS 27.3), so they keep the
+    /// name-based observer.
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    /// Stored: an observation ends when its token is released (brandbook 7.2).
+    @ObservationIgnored private var activation: NotificationCenter.ObservationToken?
 
     private init() {
         let workspace = NSWorkspace.shared.notificationCenter
@@ -24,11 +28,9 @@ final class AppPresence {
                 MainActor.assumeIsolated { self?.recheck() }
             })
         }
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.recheck() }
-        })
+        activation = NotificationCenter.default.addObserver(of: NSApplication.self, for: .didBecomeActive) { [weak self] _ in
+            self?.recheck()
+        }
     }
 
     /// Checks `paths` in the background. A later check wins over one still running.

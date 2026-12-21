@@ -191,7 +191,7 @@ final class UpdateChecker: NSObject {
 
     /// Split out so the rule can be tested without opening a browser.
     nonisolated static func isOpenable(_ url: URL) -> Bool {
-        url.scheme == "https" && url.host == "github.com"
+        url.scheme == "https" && url.host(percentEncoded: false) == "github.com"
     }
 
     /// Numeric comparison, component by component, so 1.0.10 is newer than

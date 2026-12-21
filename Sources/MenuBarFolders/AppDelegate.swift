@@ -12,7 +12,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.shared = self
 
         // Set process name (brand book §15.2)
-        ProcessInfo.processInfo.setValue("Imperator MenuBarFolders", forKey: "processName")
+        ProcessInfo.processInfo.processName = "Imperator MenuBarFolders"
 
         store = FolderStore()
         // Every folder's icons, loaded off the main thread before the first panel opens.

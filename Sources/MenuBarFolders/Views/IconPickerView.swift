@@ -71,8 +71,8 @@ struct IconPickerView: View {
                 .textFieldStyle(.plain)
         }
         .padding(8)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(8)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(.rect(cornerRadius: 8))
         .padding(.horizontal)
         .padding(.bottom, 8)
     }
@@ -100,7 +100,7 @@ struct IconPickerView: View {
                 TextEditor(text: $svgText)
                     .font(.system(size: 11, design: .monospaced))
                     .scrollContentBackground(.hidden)
-                    .foregroundColor(.white)
+                    .foregroundStyle(.white)
                     .padding(8)
 
                 if svgText.isEmpty {
@@ -111,13 +111,13 @@ struct IconPickerView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .background(Color(NSColor.textBackgroundColor).opacity(0.12))
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.12))
             // Brandbook 13: a text input's corner is 8pt.
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(Color.white.opacity(0.3), lineWidth: 1)
             )
-            .cornerRadius(8)
+            .clipShape(.rect(cornerRadius: 8))
             .frame(maxHeight: .infinity)
             .onChange(of: svgText) { _, newValue in
                 validateSVG(newValue)
@@ -127,10 +127,8 @@ struct IconPickerView: View {
                 HStack(spacing: 12) {
                     Image(nsImage: preview)
                         .frame(width: 40, height: 40)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.white.opacity(0.08))
-                        )
+                        .background { RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.white.opacity(0.08)) }
                     Text("Preview")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -183,12 +181,10 @@ struct IconPickerView: View {
             if let img = FolderIcons.previewImage(named: name, size: 20) {
                 Image(nsImage: img)
                     .frame(width: 40, height: 40)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
+                    .background { RoundedRectangle(cornerRadius: 8)
                             .fill(isSelected
                                 ? AppColors.brand.opacity(0.15)
-                                : Color.primary.opacity(0.03))
-                    )
+                                : Color.primary.opacity(0.03)) }
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
                             .strokeBorder(isSelected

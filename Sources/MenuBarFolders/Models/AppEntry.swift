@@ -12,7 +12,7 @@ struct AppEntry: Identifiable, Codable, Hashable {
         if let custom = customName, !custom.isEmpty { return custom }
         return name
     }
-    var url: URL { URL(fileURLWithPath: path) }
+    var url: URL { URL(filePath: path, directoryHint: .checkFileSystem) }
     private static var iconCache: [String: NSImage] = [:]
 
     /// Cached after the first draw. An app that is not on disk gets the workspace's

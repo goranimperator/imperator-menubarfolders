@@ -49,7 +49,7 @@ struct SidebarSettingsView: View {
                     // Turns a quarter, so the same glyph says closed and open. Instantly.
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .padding(.horizontal, Self.contentMargin)
