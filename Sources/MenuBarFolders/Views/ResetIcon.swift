@@ -5,6 +5,9 @@ import AppKit
 /// straight tail along its tangent, and a right-angle arrowhead whose two arms flank
 /// that tail, so neither arm touches the circle. Strokes on a 24-unit grid with round
 /// caps and joins, as a template image, so it takes the colour of the text next to it.
+///
+/// Drawn rather than an SF Symbol: `arrow.counterclockwise` sets its arrowhead on the
+/// circle, and the book draws its own (brandbook 7.21, D-88).
 enum ResetIcon {
     static let image = make()
 
