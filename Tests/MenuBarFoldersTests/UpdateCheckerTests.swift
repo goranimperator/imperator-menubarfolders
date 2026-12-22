@@ -9,12 +9,7 @@ import Testing
 struct UpdateCheckerTests {
     private struct NoAnswer: Error {}
 
-    /// Kept in a file of its own in the temporary directory. By name alone they would land beside
-    /// the user's own settings, one file for every test.
-    private func settings() -> UserDefaults {
-        let file = FileManager.default.temporaryDirectory.appending(path: "UpdateCheckerTests-\(UUID().uuidString)")
-        return UserDefaults(suiteName: file.path(percentEncoded: false))!
-    }
+    private func settings() -> UserDefaults { MemoryDefaults(suiteName: nil)! }
 
     private func checker(_ settings: UserDefaults, version: String = "1.0", latest: String?, code: Int = 200) -> UpdateChecker {
         let checker = UpdateChecker(defaults: settings, version: version)
@@ -90,6 +85,19 @@ struct UpdateCheckerTests {
         checker.refreshSchedule()
         #expect(checker.available == nil)
         #expect(self.checker(settings, latest: nil).available == nil)
+    }
+
+    /// The day since the last check has not passed, so nothing would ask until tomorrow.
+    @Test func switchingTheCheckOnAgainFindsTheUpdateAtOnce() async {
+        let settings = settings()
+        let checker = checker(settings, latest: "1.1")
+        await checker.check()
+        for on in [false, true] {
+            settings.set(on, forKey: UpdateChecker.enabledKey)
+            checker.refreshSchedule()
+        }
+        for _ in 0..<100 where checker.available == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(checker.available?.version == "1.1")
     }
 
     @Test func anAnswerThatComesAfterTheSwitchWentOffIsThrownAway() async {

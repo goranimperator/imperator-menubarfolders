@@ -37,7 +37,7 @@ make test
 
 Swift Testing, in `Tests/MenuBarFoldersTests`. Nothing there may touch the user's folders, settings
 or the network: a store gets `FolderStore(storageURL:)` with a file in the temporary directory, an
-`UpdateChecker` gets defaults of its own and an answer of its own through `fetch`. Write the test
+`UpdateChecker` gets `MemoryDefaults` and an answer of its own through `fetch`. Write the test
 first and watch it fail.
 
 ## Release
@@ -271,9 +271,11 @@ Full checklist:
   404 or the previous tag, which the checker treats as a failed check. A found update lives in
   `available`, apart from `status`: Check Now sets `.checking` and a failed re-check sets `.failed`,
   and when the update lived inside `status` either one threw a known update away. Only a successful
-  check changes it, and switching the check off clears it. It is saved as `availableUpdate`, because
-  the check runs once a day and the notification comes once per version, so after a restart nothing
-  else said it; at launch it is dropped if it is no longer newer than the running version. The hourly tick exists only while the
+  check changes it, and switching the check off clears it, with the time of the last check: that time
+  used to stay, so switching the check on again asked nothing until the day had passed. It is saved
+  as `availableUpdate`, because the check runs once a day and the notification comes once per
+  version, so after a restart nothing else said it; at launch it is dropped if it is no longer newer
+  than the running version. The hourly tick exists only while the
   switch is on (`refreshSchedule()`). A version is recorded as notified once the user has answered
   the permission question, granted or not, so a denial is not asked again every day; a thrown error
   is not an answer and records nothing. `generation` is bumped when the switch goes off, and a
@@ -473,6 +475,8 @@ Key rules:
   actor, in the `@concurrent` `scanInstalledApps()` and `ExternalDrive.mounted()`. The picker awaits its scan
   straight from `.task`, so closing the picker cancels it. `MenuBarPanel` has an `isolated deinit`, so its
   `stopMonitoring()` stays on the main actor with the monitors it removes
+- `NSLog` gets a literal format and its values as `%@`. An error names its file as a URL, and the
+  `%20S` in "Application%20Support" is a format code. `LogLineTests` reads every source for it
 - English only in filenames, comments, UI strings, and file content
 - Commit messages in English
 - No new libraries/patterns without checking existing codebase first

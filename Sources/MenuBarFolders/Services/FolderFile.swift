@@ -118,7 +118,7 @@ enum FolderFile {
             }
         } catch {
             guard blocksOnFailure else {
-                NSLog("MenuBarFolders: could not keep a copy of folders.json: \(error)")
+                NSLog("MenuBarFolders: could not keep a copy of folders.json: %@", "\(error)")
                 return
             }
             result.blocksSaving = true

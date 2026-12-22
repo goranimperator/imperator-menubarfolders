@@ -76,7 +76,7 @@ final class FolderStore {
             try data.write(to: storageURL, options: .atomic)
             if saveFailed { saveFailed = false }
         } catch {
-            NSLog("MenuBarFolders: could not save folders.json: \(error)")
+            NSLog("MenuBarFolders: could not save folders.json: %@", "\(error)")
             saveFailed = true
         }
     }

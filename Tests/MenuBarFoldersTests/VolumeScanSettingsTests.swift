@@ -42,13 +42,6 @@ struct ExternalDriveTests {
 }
 
 struct VolumeScanSettingsTests {
-    /// Keeps its values in memory, so a test leaves no preferences behind.
-    private nonisolated final class Memory: UserDefaults {
-        private var values: [String: Any] = [:]
-        override func object(forKey key: String) -> Any? { values[key] }
-        override func set(_ value: Any?, forKey key: String) { values[key] = value }
-    }
-
     private let defaults: UserDefaults
     private let settings: VolumeScanSettings
     private let backup = ExternalDrive(id: "A", name: "Backup", url: URL(filePath: "/Volumes/Backup"))
@@ -56,7 +49,7 @@ struct VolumeScanSettingsTests {
     private let otherBackup = ExternalDrive(id: "B", name: "Backup", url: URL(filePath: "/Volumes/Backup 1"))
 
     init() throws {
-        defaults = try #require(Memory(suiteName: nil))
+        defaults = try #require(MemoryDefaults(suiteName: nil))
         settings = VolumeScanSettings(defaults: defaults)
     }
 

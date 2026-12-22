@@ -52,7 +52,7 @@ final class LaunchAtLogin {
             if enabled { try service.register() } else { try service.unregister() }
         } catch {
             // The switch turns back by itself below. This says why.
-            NSLog("\(AppIdentity.name): could not change Open at Login: \(error)")
+            NSLog("%@: could not change Open at Login: %@", AppIdentity.name, "\(error)")
         }
         // A login item switched off in System Settings needs the user's approval there.
         if enabled, service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }

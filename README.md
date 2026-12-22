@@ -117,7 +117,8 @@ notification both open the release page, and nothing else. **Check Now** runs th
 the switch off, because it is an explicit request. Only a successful check counts toward the day, so
 a failure is retried within the hour, and a failed re-check does not take away an update the app has
 already found. A restart does not either: the update stays in the Settings section until you have
-installed it. Switching the check off stops the daily check and clears the update.
+installed it. Switching the check off stops the daily check and clears the update. Switching it on
+again checks at once.
 
 Updating is still by hand. The app is not notarized, so a downloaded update meets Gatekeeper exactly
 like the first install: choose **Done**, then clear the quarantine flag again.
@@ -332,8 +333,9 @@ searched is searched again only when more levels are left than the first time, s
 ends and a link far down does not hide what lies deeper.
 
 Some files are the same in Imperator DockFolders, and each of them says so on its first line: the
-scan, the update check, Open at Login, the check for missing apps, and the smaller controls of the
-settings window. A change to one is copied to the other app unchanged.
+app grid and its paging rules, the scan and the choice of drives, the update check, Open at Login,
+the check for missing apps, and the smaller controls of the settings window. A change to one is
+copied to the other app unchanged.
 
 ## License
 

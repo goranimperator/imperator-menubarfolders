@@ -146,6 +146,8 @@ final class UpdateChecker: NSObject {
             // a result of a check the user just turned off. Check Now brings it
             // back.
             remember(nil)
+            // The time goes with it, or switching on again would ask nothing until the day had passed.
+            defaults.removeObject(forKey: Self.lastCheckKey)
             generation += 1
             if status != .checking { status = .idle }
         }
