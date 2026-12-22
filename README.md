@@ -39,7 +39,8 @@ xattr -dr com.apple.quarantine "/Applications/Imperator MenuBarFolders.app"
 ```
 
 There is no Dock icon. The app lives in the menu bar. On first launch it has no folders yet, so the
-settings window opens on its own.
+settings window opens on its own. Opening the app again, from Finder or Spotlight, shows that window
+whenever you need it.
 
 ## Permissions
 
@@ -51,9 +52,10 @@ settings window opens on its own.
 The app requests no Accessibility, Input Monitoring, or Automation grants, and declares no
 `NSUsage` keys. It reads `/Applications`, `/System/Applications`, `~/Applications` and
 `/Applications/Xcode.app/Contents/Applications` to list what is installed, reads mounted external
-drives when **Scan drives for apps** is on, and launches apps through `NSWorkspace`. **Choose**
-in the app picker opens the standard `NSOpenPanel`, so an app anywhere else on disk is reached by
-the file dialog rather than by a wider scan.
+drives when **Scan drives for apps** is on, and launches apps through `NSWorkspace`. **Choose
+Apps…** in the app picker opens the standard `NSOpenPanel`, so an app anywhere else on disk is
+reached by the file dialog rather than by a wider scan. The app is signed with the hardened runtime,
+so other programs cannot load their code into it.
 
 The one system integration is **Open at Login**, the toggle in the panel footer and in the
 settings window sidebar. It calls `SMAppService.mainApp.register()`, which adds the app to Login
@@ -66,6 +68,9 @@ with that folder's apps; click an app to launch it. Clicking the same icon again
 as does Escape, a click in another app, or switching to another app. The panel footer holds the
 **Open at Login** toggle on the left, and **Settings**, **About** and **Quit** on the right.
 
+An app that has been moved since you added it opens from where it is now. If it is gone, or on a
+drive that is not connected, the app says so.
+
 The settings window is where folders are built:
 
 | Control | What it does |
@@ -75,10 +80,10 @@ The settings window is where folders are built:
 | Double-click the folder name | Rename the folder; the name is also the menu bar icon's tooltip. Return or a click elsewhere saves, Escape keeps the old name |
 | Icon | Size of the folder's menu bar icon: any size from 12 to 22 pt, 18 by default |
 | Per row | 2 to 6 apps per row in the panel |
-| Per page | How many apps one page holds before the grid pages sideways |
+| Per page | How many apps one page holds before the grid pages sideways. The menu has the sizes that fill whole rows, and a new Per row takes the nearest of them |
 | Arrange | Wiggle the icons so they can be moved and removed; holding an app does the same |
 | Add Apps | Pick from everything installed; apps marked **Menu bar app** declare `LSUIElement` |
-| Choose | Pick an app anywhere on disk, for anything the scan does not reach |
+| Choose Apps… | Pick apps anywhere on disk, for anything the scan does not reach |
 | Scan drives for apps | Look for apps on mounted external drives, with one switch per drive under it |
 | Check for updates | Ask GitHub once a day for a newer release; **Check Now** asks straight away |
 | Double-click an app | Give it a custom label. Return or a click elsewhere saves, Escape keeps the old label |
@@ -99,9 +104,10 @@ update is waiting it shows a white dot beside its name, so shut does not hide it
 standard app directories are walked in full; a mounted external drive is walked three levels deep,
 which reaches an app on the disk itself, in a folder on it, and one below that. The cap is there
 because a drive is a whole filesystem, and a Time Machine store is skipped outright. Each mounted
-drive gets its own switch under the master one, keyed by the name Finder shows, so turning a drive
-off survives unplugging it. Anything deeper than the cap, on a network share, or on a drive you
-switched off is reached with **Choose** in the app picker.
+drive gets its own switch under the master one. The choice belongs to the drive itself, so it is
+kept when the drive is unplugged or renamed, and two drives with the same name each have their own.
+Anything deeper than the cap, on a network share, or on a drive you switched off is reached with
+**Choose Apps…** in the app picker.
 
 **Check for updates** is in the same Settings section and is on by default. Once a day
 the app asks GitHub for the latest published release and compares its tag with its own version,
@@ -110,7 +116,8 @@ section, with a **Download** button, and as one notification per version; **Down
 notification both open the release page, and nothing else. **Check Now** runs the check even with
 the switch off, because it is an explicit request. Only a successful check counts toward the day, so
 a failure is retried within the hour, and a failed re-check does not take away an update the app has
-already found. Switching the check off stops the daily check and clears the update.
+already found. A restart does not either: the update stays in the Settings section until you have
+installed it. Switching the check off stops the daily check and clears the update.
 
 Updating is still by hand. The app is not notarized, so a downloaded update meets Gatekeeper exactly
 like the first install: choose **Done**, then clear the quarantine flag again.
@@ -125,8 +132,9 @@ or a non-breaking space, and `xattr` then answers "No such file".
 A hidden folder keeps its apps and its row in the settings window; it just owns no menu bar icon.
 The eye at the right of the row toggles it.
 
-Deleting the last folder reopens the settings window, and so does hiding the last visible one:
-either way no menu bar icons are left, and with no Dock icon there would be no way back in.
+Deleting the last folder reopens the settings window, and so does hiding the last visible one or
+starting the app with every folder hidden: no menu bar icons are left then, and with no Dock icon
+there would be no way back in.
 
 Folders are stored as one JSON file:
 
@@ -138,7 +146,10 @@ If part of that file cannot be read, the app loads the folders that did read, te
 and keeps the original untouched as `folders.unreadable-<time>.json` next to it before anything
 is saved. One damaged folder costs that folder, not all of them. A file written by a newer version
 of the app is copied aside once as `folders.newer-<time>.json`, so going back and forth between
-versions cannot lose what the older one does not know about.
+versions cannot lose what the older one does not know about. The five newest copies of each kind are
+kept.
+
+If a change cannot be saved, a line at the top of the sidebar says so until a save works again.
 
 ## Build from source
 
@@ -155,6 +166,13 @@ make run
 ```bash
 make clean
 ```
+
+```bash
+make test
+```
+
+The tests are in `Tests/`. They use files and settings of their own and never your folders, your
+settings or the network.
 
 The build passes `-platform_version macos 27.3 <installed SDK>` to the linker. AppKit decides which
 generation of a control to draw from the `sdk` field in the binary's `LC_BUILD_VERSION`, and SwiftPM
@@ -206,23 +224,29 @@ shares.
 | `Sources/MenuBarFolders/main.swift` | Entry point, `.accessory` activation policy, forced dark mode |
 | `Sources/MenuBarFolders/AppDelegate.swift` | Lifecycle, settings window, app menu with Cmd+Q |
 | `Sources/MenuBarFolders/AppColors.swift` | Brand colour |
+| `Sources/MenuBarFolders/AppIdentity.swift` | The app's name and its GitHub repo, read by the files it shares with Imperator DockFolders |
 | `Sources/MenuBarFolders/Models/AppEntry.swift` | One app in a folder, `Codable`: path, bundle id, custom label, and its icon, cached and loaded off the main thread at launch |
 | `Sources/MenuBarFolders/Models/MenuBarFolder.swift` | One folder, `Codable`: name, icon or pasted SVG, apps, page shape, menu bar icon size, whether it is hidden, and the limits its decoder clamps to |
 | `Sources/MenuBarFolders/Services/FolderStore.swift` | `@Observable` store, JSON persistence |
 | `Sources/MenuBarFolders/Services/FolderFile.swift` | Reads folders.json one folder at a time and keeps a copy of anything unreadable |
 | `Sources/MenuBarFolders/Services/MenuBarManager.swift` | One `NSStatusItem` per folder, panel lifecycle |
 | `Sources/MenuBarFolders/Services/MenuBarPanel.swift` | The menu bar panel itself: corner, material, dismissal |
-| `Sources/MenuBarFolders/Services/AppDiscovery.swift` | Scans the app directories and external drives, reads `LSUIElement` |
+| `Sources/MenuBarFolders/Services/AppScan.swift` | Finds the app bundles in the app directories and on external drives |
+| `Sources/MenuBarFolders/Services/AppDiscovery.swift` | The app picker's list: name, icon, bundle id and `LSUIElement` of what the scan found |
+| `Sources/MenuBarFolders/Services/VolumeScanSettings.swift` | The external drives, and which of them to scan |
+| `Sources/MenuBarFolders/Services/Array+Merging.swift` | Adds the apps chosen in the file dialog to the picker's list, each app once |
+| `Sources/MenuBarFolders/Services/AppLocation.swift` | Where an app in a folder is now, when it has been moved since |
 | `Sources/MenuBarFolders/Services/AppPresence.swift` | Which apps of the folder on screen are missing from disk, checked in the background |
-| `Sources/MenuBarFolders/Services/GridPaging.swift` | Page arithmetic and the scroll plumbing, with no views in it |
+| `Sources/MenuBarFolders/Services/GridPaging.swift` | The rules for pages, with no views in it: when a swipe or the wheel turns one, the sizes on offer, and where each slot sits |
 | `Sources/MenuBarFolders/Services/UpdateChecker.swift` | The daily release check and the one notification per version |
+| `Sources/MenuBarFolders/Services/LaunchAtLogin.swift` | Open at Login: one shared value, read from macOS |
 | `Sources/MenuBarFolders/URL+FileSystemPath.swift` | `URL.fileSystemPath`: a path as the old `path` property gave it, decoded and with no trailing slash |
 | `Sources/MenuBarFolders/Views/ClickAwayEndsEditing.swift` | A click outside a name field ends the edit, so the click saves it |
 | `Sources/MenuBarFolders/Services/FolderIcons.swift` | The 138 SF Symbols in the picker's order, the symbol each earlier icon name became, and pasted SVGs, cached as `NSImage` |
-| `Sources/MenuBarFolders/Services/SVGRenderer.swift` | SVG elements and path data to `NSBezierPath` |
 | `Sources/MenuBarFolders/Views/AboutPanel.swift` | Brand book §10 About panel, `NSPanel` 300x260pt |
 | `Sources/MenuBarFolders/Views/AppGridCarousel.swift` | The paged app grid: arranging, swiping, remove badges, and the press monitor behind the hold |
-| `Sources/MenuBarFolders/Views/AppPickerView.swift` | Add Apps: the searchable list of installed apps, scanned in the background, and **Choose** for an app anywhere on disk |
+| `Sources/MenuBarFolders/Views/AppPickerView.swift` | Add Apps: the searchable list of installed apps, scanned in the background, and **Choose Apps…** for apps anywhere on disk |
+| `Sources/MenuBarFolders/Views/AppCountText.swift` | "1 app", "2 apps" |
 | `Sources/MenuBarFolders/Views/BrandSwitch.swift` | The sidebar switch: stock, brand tint, drawn edge on the margin |
 | `Sources/MenuBarFolders/Views/ContentView.swift` | The settings window: the sidebar beside the detail pane, and the new folder sheet |
 | `Sources/MenuBarFolders/Views/DragGrip.swift` | The two-column dot grip on reorderable rows |
@@ -231,14 +255,19 @@ shares.
 | `Sources/MenuBarFolders/Views/FolderDetailView.swift` | The detail pane: the folder's header with Arrange and Add Apps, the Icon, Per row and Per page bar, and the app grid |
 | `Sources/MenuBarFolders/Views/FolderListView.swift` | The sidebar's folder rows: grip, glyph, name, eye and trash, and their drag to reorder |
 | `Sources/MenuBarFolders/Views/FolderPopoverView.swift` | The menu bar panel's content: header, paged app grid, page dots and footer, with the paging kept apart so a hover or a swipe redraws little |
+| `Sources/MenuBarFolders/Views/GridPreview.swift` | The page shape drawn small, at the end of the bar over the grid |
 | `Sources/MenuBarFolders/Views/IconPickerView.swift` | The icon picker: the SF Symbols, searchable by name or by an earlier icon's name, and Paste SVG |
-| `Sources/MenuBarFolders/Views/LaunchAtLogin.swift` | Open at Login: one shared value read from macOS, and its switch in the panel footer and in the sidebar |
+| `Sources/MenuBarFolders/Views/LabelledPicker.swift` | The Icon, Per row and Per page menus |
+| `Sources/MenuBarFolders/Views/LaunchAtLoginToggle.swift` | The Open at Login switch in the panel footer and in the sidebar |
+| `Sources/MenuBarFolders/Views/PageDots.swift` | The dots under a paged grid; VoiceOver gets them as one stepper |
 | `Sources/MenuBarFolders/Views/PressedButtonStyle.swift` | The plain button: no hover state, 0.7 opacity only while pressed |
 | `Sources/MenuBarFolders/Views/ReorderDifference+Apply.swift` | Applies the move of a drag to reorder to a list, Apple's example |
 | `Sources/MenuBarFolders/Views/ResetIcon.swift` | Imperator EQ's reset icon, drawn in code, on the button that gives an app back its own name |
+| `Sources/MenuBarFolders/Views/SearchField.swift` | The search field at the top of a picker |
 | `Sources/MenuBarFolders/Views/SidebarActionLabel.swift` | The icon and title of the sidebar's action rows, one width and one gap for all |
 | `Sources/MenuBarFolders/Views/SidebarSettingsView.swift` | The Settings section: one folding header over the drive scan, Open at Login and the update check |
 | `Sources/MenuBarFolders/Views/UpdateCheckerView.swift` | The update switch, status and Check Now |
+| `Tests/MenuBarFoldersTests/` | The tests, in Swift Testing |
 | `Resources/` | `Info.plist`, app icon and the README screenshots |
 | `imperator.mk` | `make release`, the part every Imperator app shares |
 | `release-notes.md` | The notes for the next GitHub release |
@@ -269,8 +298,8 @@ move an app without a pointer.
 The grid and the menu bar panel page sideways three ways: a two-finger swipe on a trackpad, a
 mouse wheel, or clicking and dragging the grid to the side. The sidebar does not page; it scrolls.
 A trackpad reports a whole gesture, so a page turn is a horizontal swipe and vertical scrolling is
-left alone; a plain wheel reports none of that and gets its own rule, two detents on whichever axis
-it has. The settings window and the menu bar panel read those scrolls through the same local
+left alone; a plain wheel reports none of that and gets its own rule: one notch, on whichever axis it
+has, turns a page. The settings window and the menu bar panel read those scrolls through the same local
 monitor: the app is made active when the panel opens, so the monitor sees the panel's scrolls too.
 
 Swift 6 language mode with what Xcode 27 gives a new app: `defaultIsolation(MainActor.self)`,
@@ -292,14 +321,19 @@ The folder icons are Apple's SF Symbols, drawn by the system into template `NSIm
 tints them for light and dark menu bars. Each symbol's drawn part is measured and fitted into the
 24-unit box the earlier icons sat in, so a symbol fills the menu bar as they did. A folder saved
 with one of the earlier icons is read as the symbol that replaced it. A pasted SVG is drawn by the
-system too; `SVGRenderer` draws its preview only when the system cannot read the markup.
+system too, and by one function everywhere, so the picker's preview is what the menu bar gets.
 
-`AppDiscovery` lists apps with the string-based `contentsOfDirectory(atPath:)` and then resolves
+`AppScan` lists apps with the string-based `contentsOfDirectory(atPath:)` and then resolves
 symlinks, because on macOS Sequoia and later some system apps are Cryptex symlinks that the
-URL-based API skips. Its walk carries a depth budget rather than a flat listing: `nil` for the four
-standard directories, which are small and known, and 3 for a mounted drive, which is a whole
-filesystem. The guard that stops the descent sits after the `.app` check, so a bundle sitting
-exactly at the limit is still collected.
+URL-based API skips. The four standard directories are searched however deep they go, because they
+are small and known. A mounted drive is a whole filesystem, so it is searched three levels down, and
+an app exactly at the limit is still found. Linked folders are followed. A folder that has been
+searched is searched again only when more levels are left than the first time, so a ring of links
+ends and a link far down does not hide what lies deeper.
+
+Some files are the same in Imperator DockFolders, and each of them says so on its first line: the
+scan, the update check, Open at Login, the check for missing apps, and the smaller controls of the
+settings window. A change to one is copied to the other app unchanged.
 
 ## License
 

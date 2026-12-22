@@ -69,6 +69,7 @@ struct FolderDetailView: View {
             }
             .buttonStyle(PressedButtonStyle())
             .help("Change icon")
+            .accessibilityLabel("Change icon for \(folder.name)")
 
             if isEditingName {
                 TextField("Name", text: $editingName)
@@ -164,8 +165,6 @@ struct FolderDetailView: View {
     }
 
     private static let columnOptions = [2, 3, 4, 5, 6]
-    /// 20 fills a four-column page five rows deep.
-    private static let pageOptions = [4, 6, 8, 9, 12, 16, 20]
 
     /// The whole bar has to fit the pane at its narrowest, so it tries the roomy spacing first and
     /// falls back to a tighter one instead of clipping. The pickers sit left with one gap between
@@ -183,8 +182,8 @@ struct FolderDetailView: View {
 
     private func gridSettingsRow(gap: CGFloat, pickerWidth: CGFloat) -> some View {
         HStack(spacing: gap) {
-            labelledPicker(
-                "Icon",
+            LabelledPicker(
+                title: "Icon",
                 help: "The size of this folder's icon in the menu bar, in points",
                 options: MenuBarFolder.iconSizes,
                 width: pickerWidth,
@@ -194,8 +193,8 @@ struct FolderDetailView: View {
                 )
             )
 
-            labelledPicker(
-                "Per row",
+            LabelledPicker(
+                title: "Per row",
                 help: "How many apps the panel shows per row",
                 options: Self.columnOptions,
                 width: pickerWidth,
@@ -205,10 +204,11 @@ struct FolderDetailView: View {
                 )
             )
 
-            labelledPicker(
-                "Per page",
+            LabelledPicker(
+                title: "Per page",
                 help: "How many apps one page holds before the grid swipes sideways",
-                options: Self.pageOptions,
+                // Only sizes that fill whole rows at this width.
+                options: PageSizes.options(columns: folder.columnsPerRow, current: folder.itemsPerPage),
                 width: pickerWidth,
                 selection: Binding(
                     get: { folder.itemsPerPage },
@@ -218,58 +218,8 @@ struct FolderDetailView: View {
 
             Spacer(minLength: gap)
 
-            gridPreview
+            GridPreview(columns: folder.columnsPerRow, itemsPerPage: folder.itemsPerPage)
         }
-    }
-
-    @ViewBuilder
-    private func labelledPicker(_ title: String, help: String, options: [Int], width: CGFloat,
-                                selection: Binding<Int>) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                // Without this the label wrapped to one character per line when
-                // the window sat at its minimum width.
-                .fixedSize()
-            Picker(title, selection: selection) {
-                ForEach(options, id: \.self) { n in
-                    Text("\(n)").tag(n)
-                }
-            }
-            .labelsHidden()
-            .frame(width: width)
-            // Same reason as the header buttons: the forced accent would make
-            // the number red.
-            .tint(.primary)
-        }
-        .help(help)
-    }
-
-    /// The page shape at a glance: filled cells are the slots one page holds,
-    /// empty ones the rest of the last row. The filled cells are the window's tile grey,
-    /// the empty ones left clear, never brand red (brandbook 7.5).
-    private var gridPreview: some View {
-        let cols = folder.columnsPerRow
-        let rows = Int(ceil(Double(folder.itemsPerPage) / Double(cols)))
-        return VStack(spacing: 1.5) {
-            ForEach(0..<rows, id: \.self) { row in
-                HStack(spacing: 1.5) {
-                    ForEach(0..<cols, id: \.self) { col in
-                        let index = row * cols + col
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(index < folder.itemsPerPage
-                                  ? AppColors.tileFill
-                                  : Color.clear)
-                            .frame(width: 8, height: 8)
-                    }
-                }
-            }
-        }
-        .padding(4)
-        .background { RoundedRectangle(cornerRadius: 4)
-                .stroke(Color.secondary.opacity(0.3), lineWidth: 1) }
-        .help("\(folder.itemsPerPage) apps per page, \(folder.columnsPerRow) per row")
     }
 
     // MARK: - Grid
@@ -294,6 +244,9 @@ struct FolderDetailView: View {
                 apps: folder.apps,
                 columns: folder.columnsPerRow,
                 itemsPerPage: folder.itemsPerPage,
+                customNames: Dictionary(folder.apps.compactMap { app in app.customName.map { (app.id, $0) } },
+                                        uniquingKeysWith: { first, _ in first }),
+                removeFrom: "folder",
                 isArranging: $isArranging,
                 onRemove: { app in store.removeApp(from: folder, app: app) },
                 onReorder: { newOrder in store.reorderApps(in: folder, to: newOrder) },

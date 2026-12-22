@@ -64,17 +64,9 @@ struct IconPickerView: View {
 
     @ViewBuilder
     private var searchBar: some View {
-        HStack {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("Search icons", text: $searchText)
-                .textFieldStyle(.plain)
-        }
-        .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(.rect(cornerRadius: 8))
-        .padding(.horizontal)
-        .padding(.bottom, 8)
+        SearchField(prompt: "Search icons", text: $searchText)
+            .padding(.horizontal)
+            .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -157,19 +149,8 @@ struct IconPickerView: View {
     }
 
     private func validateSVG(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains("<svg"), trimmed.contains("</svg>") || trimmed.contains("/>") else {
-            svgPreview = nil
-            svgError = !trimmed.isEmpty
-            return
-        }
-        if let img = FolderIcons.makePreviewImage(trimmed, size: 40, color: .white) {
-            svgPreview = img
-            svgError = false
-        } else {
-            svgPreview = nil
-            svgError = true
-        }
+        svgPreview = text.contains("<svg") ? FolderIcons.makePreviewImage(text, size: 40, color: .white) : nil
+        svgError = svgPreview == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     @ViewBuilder
@@ -195,5 +176,7 @@ struct IconPickerView: View {
         }
         .buttonStyle(.borderless)
         .help(name)
+        .accessibilityLabel(name.replacingOccurrences(of: ".", with: " "))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

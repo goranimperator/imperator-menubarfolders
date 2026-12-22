@@ -1,3 +1,5 @@
+// The same file in Imperator MenuBarFolders and Imperator DockFolders. Change it in one and copy
+// it to the other unchanged.
 import SwiftUI
 
 /// The stock macOS switch at the size and tint the sidebar rows use (brandbook 7.2).

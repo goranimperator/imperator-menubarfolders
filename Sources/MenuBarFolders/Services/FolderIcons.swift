@@ -25,7 +25,7 @@ enum FolderIcons {
         "scissors", "textformat", "paintbrush.pointed", "book.closed", "book",
         "graduationcap", "atom", "flask", "map", "mappin",
         "safari", "airplane", "tram", "cart", "bag",
-        "tag", "gift", "storefront", "waveform.fileSystemPath.ecg", "heart.text.square",
+        "tag", "gift", "storefront", "waveform.path.ecg", "heart.text.square",
         "stethoscope", "airplane.departure", "trophy", "sailboat", "cup.and.saucer",
         "fork.knife", "gamecontroller", "sparkles", "wand.and.stars", "target",
         "flag", "bookmark", "link", "paperclip", "trash",
@@ -60,7 +60,7 @@ enum FolderIcons {
         "book": "book.closed", "book-open": "book", "graduation-cap": "graduationcap",
         "flask-conical": "flask", "map-pin": "mappin", "compass": "safari",
         "plane": "airplane", "train": "tram", "shopping-cart": "cart",
-        "shopping-bag": "bag", "store": "storefront", "activity": "waveform.fileSystemPath.ecg",
+        "shopping-bag": "bag", "store": "storefront", "activity": "waveform.path.ecg",
         "heart-pulse": "heart.text.square", "rocket": "airplane.departure", "anchor": "sailboat",
         "coffee": "cup.and.saucer", "pizza": "fork.knife", "gamepad-2": "gamecontroller",
         "wand": "wand.and.stars", "check": "checkmark", "x": "xmark",
@@ -69,6 +69,8 @@ enum FolderIcons {
         "maximize": "arrow.up.left.and.arrow.down.right", "minimize": "arrow.down.right.and.arrow.up.left", "grid": "square.grid.3x3",
         "list": "list.bullet", "hash": "number", "at-sign": "at",
         "send": "paperplane", "inbox": "tray", "save": "square.and.arrow.down",
+        // Not a Lucide name: 1.2.0.0 saved this misspelling for a folder that had "activity".
+        "waveform.fileSystemPath.ecg": "waveform.path.ecg",
     ]
 
     /// The symbol a stored icon name stands for: a symbol as it is, an old name translated.
@@ -108,7 +110,7 @@ enum FolderIcons {
 
     /// A symbol in a `size` by `size` image, its drawn part fitted inside the 2-unit
     /// margin of a 24-unit box, where the old icons sat, so the menu bar sizes (12 to
-    /// 18pt) keep their look. A symbol's image is as tall as a line of text, with empty
+    /// 22pt) keep their look. A symbol's image is as tall as a line of text, with empty
     /// space above and below the glyph: fitted whole, it came out small (Goran,
     /// 2026-12-20), so the glyph's own bounds are measured and fitted instead.
     private static func symbolImage(_ name: String, size: CGFloat, color: NSColor?) -> NSImage? {
@@ -117,19 +119,19 @@ enum FolderIcons {
         guard let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return nil }
         let ink = inkBounds(of: symbol, key: "\(symbolName)-\(size)")
-        return fitted(symbol, ink: ink, size: size, color: color)
+        return fitted(symbol, part: ink, size: size, margin: size * 2 / 24, color: color)
     }
 
-    /// `symbol`'s `ink` fitted in a `size` square. `nonisolated`, so the drawing handler is
-    /// too: AppKit calls an image's drawing handler on whatever thread draws the image (NSImage.h), and a handler formed in main actor code traps off the main thread.
-    nonisolated private static func fitted(_ symbol: NSImage, ink: NSRect, size: CGFloat, color: NSColor?) -> NSImage {
+    /// `part` of `source` in a `size` square, `margin` from its edges and centred, its shape kept.
+    /// `nonisolated`, so the drawing handler is too: AppKit calls an image's drawing handler on whatever thread draws the image (NSImage.h), and a handler formed in main actor code traps off the main thread.
+    nonisolated private static func fitted(_ source: NSImage, part: NSRect, size: CGFloat, margin: CGFloat, color: NSColor?) -> NSImage {
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            let box = rect.insetBy(dx: size * 2 / 24, dy: size * 2 / 24)
-            let scale = min(box.width / ink.width, box.height / ink.height)
-            let drawn = NSSize(width: ink.width * scale, height: ink.height * scale)
-            symbol.draw(in: NSRect(x: box.midX - drawn.width / 2, y: box.midY - drawn.height / 2,
+            let box = rect.insetBy(dx: margin, dy: margin)
+            let scale = min(box.width / part.width, box.height / part.height)
+            let drawn = NSSize(width: part.width * scale, height: part.height * scale)
+            source.draw(in: NSRect(x: box.midX - drawn.width / 2, y: box.midY - drawn.height / 2,
                                    width: drawn.width, height: drawn.height),
-                        from: ink, operation: .sourceOver, fraction: 1)
+                        from: part, operation: .sourceOver, fraction: 1)
             if let color {
                 color.setFill()
                 rect.fill(using: .sourceIn)
@@ -232,68 +234,36 @@ enum FolderIcons {
 
     static func statusBarImageFromSVG(_ svg: String, folder: UUID, size: CGFloat = 18) -> NSImage? {
         let key = CustomKey(kind: "status", size: size, color: "", folder: folder, length: svg.utf8.count)
-        return cachedCustom(key) { makeStatusBarImage(svg, size: size) }
+        return cachedCustom(key) { svgImage(svg, size: size, color: nil) }
     }
 
-    private static func makeStatusBarImage(_ svg: String, size: CGFloat) -> NSImage? {
-        let normalized = svg.replacingOccurrences(of: "currentColor", with: "#000")
-        guard let data = normalized.data(using: .utf8),
-              let image = NSImage(data: data) else { return nil }
-        image.isTemplate = true
-        image.size = NSSize(width: size, height: size)
-        return image
-    }
-
-    /// Drawn by the system's own SVG renderer, the same one the menu bar icon uses, and tinted to
-    /// `color`. The hand-written parser below only understands simple stroked shapes on a
-    /// 24x24 grid, so a pasted SVG with a `viewBox`, `<use>`, `transform` or filled paths came out
-    /// as a stray fragment. It stays as the fallback for markup the system cannot read.
     static func previewImageFromSVG(_ svg: String, folder: UUID, size: CGFloat = 24, color: NSColor = .white) -> NSImage? {
         let key = CustomKey(kind: "preview", size: size, color: colorKey(color), folder: folder, length: svg.utf8.count)
-        return cachedCustom(key) { makePreviewImage(svg, size: size, color: color) }
+        return cachedCustom(key) { svgImage(svg, size: size, color: color) }
     }
 
     /// A preview of markup that belongs to no folder yet, the icon picker's: drawn every time.
-    /// `nonisolated`, so the drawing handler is too: AppKit calls an image's drawing handler on whatever thread draws the image (NSImage.h), and a handler formed in main actor code traps off the main thread.
-    nonisolated static func makePreviewImage(_ svg: String, size: CGFloat, color: NSColor) -> NSImage? {
-        let normalized = svg.replacingOccurrences(of: "currentColor", with: "#000")
-        if let data = normalized.data(using: .utf8), let source = NSImage(data: data) {
-            let target = NSSize(width: size, height: size)
-            return NSImage(size: target, flipped: false) { rect in
-                source.draw(in: rect)
-                color.setFill()
-                rect.fill(using: .sourceIn)
-                return true
-            }
-        }
-        guard let elements = parseSVGString(svg) else { return nil }
-        return SVGRenderer.render(elements: elements, size: size, strokeWidth: 2.0 * (size / 24.0), color: color)
+    static func makePreviewImage(_ svg: String, size: CGFloat, color: NSColor) -> NSImage? {
+        svgImage(svg, size: size, color: color)
     }
 
-    nonisolated static func parseSVGString(_ svg: String) -> [SVGRenderer.Element]? {
-        let tags = extractSVGElements(from: svg)
-        let elements = tags.compactMap { SVGRenderer.parseElement($0) }
-        return elements.isEmpty ? nil : elements
+    /// Pasted markup in a `size` square: a template for the menu bar without a `color`, tinted with
+    /// one. The picker's preview and the menu bar both come through here, so the picker never
+    /// offers an icon the menu bar cannot draw.
+    private static func svgImage(_ svg: String, size: CGFloat, color: NSColor?) -> NSImage? {
+        guard let drawing = decoded(svg), drawing.size.width > 0, drawing.size.height > 0 else { return nil }
+        return fitted(drawing, part: NSRect(origin: .zero, size: drawing.size), size: size, margin: 0, color: color)
     }
 
-    nonisolated private static func extractSVGElements(from svg: String) -> [String] {
-        var results: [String] = []
-        let tags = ["path", "circle", "rect", "line", "polyline", "polygon", "ellipse"]
-        for tag in tags {
-            var searchRange = svg.startIndex..<svg.endIndex
-            while let start = svg.range(of: "<\(tag) ", range: searchRange) {
-                if let end = svg.range(of: "/>", range: start.lowerBound..<svg.endIndex) {
-                    results.append(String(svg[start.lowerBound..<end.upperBound]))
-                    searchRange = end.upperBound..<svg.endIndex
-                } else if let end = svg.range(of: "</\(tag)>", range: start.lowerBound..<svg.endIndex) {
-                    results.append(String(svg[start.lowerBound..<end.upperBound]))
-                    searchRange = end.upperBound..<svg.endIndex
-                } else {
-                    break
-                }
-            }
-        }
-        return results
+    /// The drawing macOS reads in `text`. When it cannot read the whole paste, it is given the `<svg>`
+    /// element alone: markup copied from a page often comes with the page's own tags around it.
+    private static func decoded(_ text: String) -> NSImage? {
+        let markup = text.replacingOccurrences(of: "currentColor", with: "#000")
+        if let whole = NSImage(data: Data(markup.utf8)) { return whole }
+        guard let start = markup.range(of: "<svg"),
+              let end = markup.range(of: "</svg>", options: .backwards),
+              start.lowerBound < end.lowerBound else { return nil }
+        return NSImage(data: Data(markup[start.lowerBound..<end.upperBound].utf8))
     }
 }
 

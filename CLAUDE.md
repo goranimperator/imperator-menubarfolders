@@ -10,7 +10,7 @@ make install
 
 Builds release with SPM, bundles as .app, codesigns with the self-signed `Imperator Dev` identity,
 installs to /Applications, and launches. `make install` already kills the running instance first.
-Other targets: `make run`, `make clean`.
+Other targets: `make test`, `make run`, `make clean`.
 
 The build passes `-platform_version macos $(MIN_MACOS) $(SDK_VERSION)` to the linker, `MIN_MACOS`
 being 27.3. AppKit picks the generation of a control from the `sdk` field in `LC_BUILD_VERSION`, and
@@ -21,10 +21,24 @@ binary reports `sdk 27.3` whatever SDK built it. The minimum is 27.3 in three pl
 binary is arm64 only with `minos 27.3`. Verify with:
 `otool -l "build/Imperator MenuBarFolders.app/Contents/MacOS/MenuBarFolders" | awk '/LC_BUILD_VERSION/,/^$/'`
 
+The app is signed with the hardened runtime (`CODESIGN` in the Makefile). `DropLanding`'s wrapped drop
+was tested under it and works.
+
 Signing must use a stable identity, not ad-hoc. The login item registration is keyed to the bundle's
 designated requirement, and ad-hoc signing mints a new cdhash per build, so every update would look
 like a different app and drop the registration. Override only for throwaway builds:
 `make build CODESIGN_IDENTITY=-`
+
+## Tests
+
+```bash
+make test
+```
+
+Swift Testing, in `Tests/MenuBarFoldersTests`. Nothing there may touch the user's folders, settings
+or the network: a store gets `FolderStore(storageURL:)` with a file in the temporary directory, an
+`UpdateChecker` gets defaults of its own and an answer of its own through `fetch`. Write the test
+first and watch it fail.
 
 ## Release
 
@@ -65,7 +79,8 @@ Full checklist:
   all of them. Whenever anything could not be read, the file is first copied byte for byte to
   `folders.unreadable-<unix time>.json` beside it, unless a copy of exactly those bytes is already
   there (the name carries the time, so without that check a damaged file that was never saved gained
-  a copy on every launch), and AppDelegate says so at launch with a Show Copy button. A file with a
+  a copy on every launch), and AppDelegate says so at launch with a Show Copy button. The five newest
+  copies of each kind stay. A file with a
   key this version does not know, from a newer build, decodes without a word and would lose that
   key on the next save, so it is copied aside once as `folders.newer-<time>.json`, with no alert:
   nothing was lost at load. The known keys come from `Mirror` on the types, so adding a property
@@ -81,7 +96,9 @@ Full checklist:
   same limits the store uses (`MenuBarFolder.columnRange`, `itemsPerPageRange`): a 0 from a
   hand-edited file made the grid maths divide by zero. `MenuBarFolder.cleanName` is the one rule
   for a folder name, used by create and rename, so a name of spaces is refused. A failed save is
-  logged with `NSLog`, not swallowed
+  logged with `NSLog` and shown in the same banner (`saveProblem`) until a save works again. Every
+  change to one folder goes through `change(_:syncingMenuBar:_:)`, which finds it, edits it, saves
+  and rebuilds the menu bar when the change shows there
 
 ### Key patterns
 
@@ -92,24 +109,37 @@ Full checklist:
   and fitted into the old 24-unit box, so the menu bar sizes look as before. A folder saved with a
   Lucide name reads as the symbol that replaced it (`FolderIcons.formerNames`, applied in
   `MenuBarFolder`'s decoder), and the picker's search finds a symbol by its old name too. A new
-  folder starts on the `folder` symbol
+  folder starts on the `folder` symbol. `waveform.fileSystemPath.ecg` in `formerNames` is no typing
+  error: 1.2.0.0 saved that name, because a search and replace of `.path` had changed the symbol's
 - Pasted SVGs are drawn by the system (`NSImage(data:)`), in the menu bar, the sidebar and the settings
   header alike, and the images are cached in `FolderIcons.customCache`. Without the cache a row
   that redrew on hover (rows had a hover state then) decoded the SVG again and flashed; the images
-  are shared, so never mutate their `size` or `isTemplate`. `SVGRenderer` draws the preview only
-  for markup the system cannot read
-- AppDiscovery scans with string-based contentsOfDirectory (Cryptex-safe for macOS Sequoia+) and
-  carries a depth budget: `nil` for the four standard directories, `3` for a mounted external drive.
-  The descent guard sits after the `.app` check, so a bundle at the limit is still collected.
-  `Backups.backupdb` is never descended into: a Time Machine store holds every app of every
-  backed-up Mac. `VolumeScanSettings` lives in the same file and keys exclusions by volume name, not
-  mount path, so the choice survives unplugging the disk. A symlinked folder is followed once:
-  `fileExists` follows links, so one pointing back up the tree was walked again until the path got
-  too long, and skipping every symlinked folder hid the legitimate ones, an app folder linked into
-  /Applications. `collectApps` carries a `visited` set of real paths, so each folder is walked once
-  whatever links lead to it, including a ring that goes through siblings. A symlinked `.app`, like
-  Safari in the Cryptex, is collected as before, because the `.app` check comes first. Anything the scan cannot reach is added with the `NSOpenPanel` behind
-  **Choose** in the picker
+  are shared, so never mutate their `size` or `isTemplate`. One function, `FolderIcons.svgImage`,
+  draws them all, and the picker refuses markup the system cannot read. There used to be an SVG
+  parser of our own for the preview: it drew 4 of 10 test icons differently from the menu bar and
+  crashed on a path that starts without a move, so do not bring it back
+- `AppScan` finds the app bundles with string-based contentsOfDirectory (Cryptex-safe for macOS
+  Sequoia+). The four standard directories are searched however deep they go, an external drive three
+  levels down. The descent guard sits after the `.app` check, so a bundle at the limit is still
+  found. `Backups.backupdb` is never descended into: a Time Machine store holds every app of every
+  backed-up Mac. Linked folders are followed, since an app folder linked into /Applications is
+  legitimate, so the walk remembers how many levels were left when it searched each real folder and
+  searches it again only with more left. A ring of links ends that way, and a folder first reached
+  through a link far down is still searched in full when the walk comes to it from the top. An app is
+  listed once, by its real path. `AppDiscovery` makes the picker's list of it. Anything the scan
+  cannot reach is added with the `NSOpenPanel` behind **Choose Apps…** in the picker, and
+  `AppDiscovery.adding(_:to:)` puts it in the list: an app chosen while the search still runs is
+  there when the search is done, and the chosen file takes the place of a copy the search found,
+  because a folder keeps an app by its bundle id. Both used to be lost to the found apps
+- **Which drives are scanned**: `VolumeScanSettings` keeps each drive's choice by the volume's UUID
+  (`ExternalDrive.id`), so it survives unplugging and renaming the drive, and two drives with one
+  name have a switch each, listed with their mount folders. Until 2026-12-22 the choice was kept by
+  name, in `excludedVolumeNames`. A drive without a choice of its own still follows that, so never
+  drop the key
+- **An app that is not where it was** opens from where macOS knows it to be now (`AppLocation.find`,
+  through `urlForApplication(withBundleIdentifier:)`), but never from the Trash. If it is nowhere,
+  MenuBarManager says so in an alert: the panel has closed by then, so a click that opens nothing
+  would otherwise look like a broken app
 - **Reordering**: the sidebar folder rows use Apple's own drag to reorder, brand book 7.18:
   `.reorderable()` on the rows' `ForEach` and `.reorderContainer(for: MenuBarFolder.self)` on the
   stack inside the `ScrollView`, enabled once there are two folders. A `List` with `.onMove` runs a
@@ -120,34 +150,37 @@ Full checklist:
   written once through `reorderFolders(to:)`. A click that does not move still reaches the row and
   its eye and trash. The Move Up and Move Down accessibility actions move a row one step, with
   `spring(response: 0.32, dampingFraction: 0.8)` as the settle
-- **App grid**: the detail pane is `AppGridCarousel`, a paged grid ported from imperator-dock-folder
-  1.0.8. Hold an app for 380ms, or press **Arrange**, and the grid starts arranging: the icons
-  wiggle and remove badges appear. The press that held goes straight on as Apple's drag to reorder,
-  without letting go: `.reorderable()` on the icons and
-  `.reorderContainer(for: AppEntry.self, isEnabled: isArranging)` on the grid, so the icon lifts and
-  the others slide out of its way. The icons carry no SwiftUI gesture: one would hold the press, and
-  Apple's drag never starts in a press a gesture holds (measured on macOS 27.3). `GridPressNSView`,
-  a local event monitor that never takes the press, sees the hold and the page swipe on an icon, and
-  keeps the press's drag events from SwiftUI until the hold has started arranging. Every page sits side by side in
-  one `PagedGridLayout`, a custom `Layout` in the same file, so the folder is one list to SwiftUI and
-  a move to another page is an ordinary move. A drag held within 36pt of a side edge turns the page
-  after 550ms and keeps turning, read from `onDropSessionUpdated`. **Done**, Escape or a click
-  anywhere but on an icon or its name ends arranging, and a drag there turns the page: only the icon
-  and its name are the app, the rest of its cell answers like the gap (Goran, 2026-12-20; before, a
-  click had to land in the 12pt gap). The cell has no hit shape of its own; the icon and the name
-  record their frames in the strip's coordinate space (`ItemFrames`), and `hitApp(at:)` reads them
-  for the tap, the page drag and the hold. The gaps are handled on the grid, because the reorder
-  container covers it. The Move
-  Left and Move Right accessibility actions move an app one step, and the grid follows it to its
-  page. The remove badge is imperator-dock-folder's, identical: the iOS
-  one, `minus.circle.fill` with a dark minus on a light grey disc, top left over the icon's corner
-  at `offset(x: -6, y: -6)`. It is not the brand red on purpose: the badge marks an option, not an
-  alarm, and a red mark on every icon made the arranging grid read as errors. It was a red X at
-  the top right until 1.1.4, ported from DockFolders 1.0.8 before it changed. The wiggle is a
+- **App grid**: the detail pane is `AppGridCarousel`, a paged grid and the same file as in
+  imperator-dock-folder. What differs is passed in: `customNames` and `removeFrom`. Hold an app for
+  380ms, or press **Arrange**, and the grid starts arranging: the icons wiggle and remove badges
+  appear. The press that held goes straight on as Apple's drag to reorder, without letting go:
+  `.reorderable()` on the icons and `.reorderContainer(for: AppEntry.self)` on the grid, on only
+  while arranging, so the icon lifts and the others slide out of its way. The icons carry no SwiftUI
+  gesture: one would hold the press, and Apple's drag never starts in a press a gesture holds
+  (measured on macOS 27.3). `GridPressNSView`, a local event monitor that never takes the press,
+  sees the hold and the page swipe on an icon, and keeps the press's drag events from SwiftUI until
+  the hold has started arranging. Every page sits side by side in one `PagedGridLayout`, a custom
+  `Layout` in the same file, so the folder is one list to SwiftUI and a move to another page is an
+  ordinary move. A drag held within 36pt of a side edge turns the page after 550ms and keeps
+  turning, read from `onDropSessionUpdated`. **Done**, Escape or a click anywhere but on an icon or
+  its name ends arranging, and a drag there turns the page: only the icon and its name are the app,
+  the rest of its cell answers like the gap (Goran, 2026-12-20; before, a click had to land in the
+  12pt gap). The cell has no hit shape of its own; the icon and the name record their frames in the
+  strip's coordinate space (`ItemFrames`), and `hitApp(at:)` reads them for the tap, the page drag
+  and the hold. The gaps are handled on the grid, because the reorder container covers it. A page
+  drag is measured on the page, which stands still, never in the strip it moves: measured there it
+  shook and followed at half speed. A sheet or alert in front keeps the grid still, because a local
+  monitor sees a click before the window turns it away. A dropped app stays on the page on screen
+  (`keepOnPage`): in the flat list, a drop in the empty slot after a page's last app reads as before
+  the next page's first. The Move Left and Move Right accessibility actions start arranging and move
+  an app one step, and the grid follows it to its page. The remove badge is the iOS one,
+  `minus.circle.fill` with a dark minus on a light grey disc, top left over the icon's corner at
+  `offset(x: -6, y: -6)`. It is not the brand red on purpose: the badge marks an option, not an
+  alarm, and a red mark on every icon made the arranging grid read as errors. The wiggle is a
   `TimelineView`, never `repeatForever`: a repeating animation leaks into every change in the same
-  transaction and sets the slide into slot wobbling.
-  `GridPaging.swift` holds the parts with no view in them, `GridMetrics`, `pageCount` and
-  `PageSwipeAccumulator`, so the arithmetic can be compiled and exercised on its own
+  transaction and sets the slide into slot wobbling. `GridPaging.swift` holds the rules with no view
+  in them, so they are tested on their own: `PageSwipe`, `PageSwipeAccumulator`, `GridMetrics`,
+  `keepOnPage`, `rowCount`, `pageCount` and `PageSizes`
 - **Drop landing**: `DropLanding` glides a dropped app into its slot in the grid and a dropped
   folder row into its place in the sidebar. On macOS 27.3 SwiftUI's reorder asks AppKit to animate
   the drop (`animatesToDestination` is already true) but leaves the drag image's frame where the
@@ -165,12 +198,13 @@ Full checklist:
 - **Off the main thread** (performance round, 2026-12-20): what waits on the disk or a service runs
   in `@concurrent` functions or tasks, never on main, because `NonisolatedNonsendingByDefault` runs
   a plain `nonisolated async` function on its caller's actor: whether an app is missing
-  (`AppPresence`, checked when the folder's apps change, on activation and on mount or unmount, an
-  app counting as present until it answers), the icons warmed at launch (`AppEntry.warmIcons`), the
+  (`AppPresence`, checked when the folder's apps change, on activation, on mount or unmount and when
+  the Mac wakes, an app counting as present until it answers; `onReturn` tells `AppEntry` to drop the
+  blank icon of an app that is back), the icons warmed at launch (`AppEntry.warmIcons`), the
   Open at Login status (one observer in `LaunchAtLogin`, plus one read when a switch appears), the
   picker's scan (awaited from `.task`, so closing the sheet cancels it) and the drive list. Each was
   checked with a probe of `Thread.isMainThread`. Every image drawn in code is made in a `nonisolated`
-  function (`ResetIcon.make`, `FolderIcons.fitted` and `makePreviewImage`, `SVGRenderer`): AppKit
+  function (`ResetIcon.make`, `FolderIcons.fitted`): AppKit
   calls a drawing handler on whatever thread draws the image, and one made in main actor code traps
   off main (brandbook 7.21)
 - **Panel redraws**: the panel's hover is each `PanelAppCell`'s own state, and a swipe's offset is
@@ -184,13 +218,16 @@ Full checklist:
   click-drag. A trackpad reports a gesture, so a page turn is a horizontal swipe, one per gesture,
   with the momentum tail ignored and vertical scrolling left alone. A plain wheel reports no phase,
   no momentum and usually no horizontal axis at all, so held to the trackpad rules it could never
-  turn a page and the accumulator would never reset; `PageSwipeAccumulator` splits on
-  `hasPreciseScrollingDeltas` plus the phase fields and gives the wheel its own path: whichever axis
-  moves, two detents, reset after a 0.25s pause. Click-drag is a `DragGesture(minimumDistance: 0)`
-  on the cells and, in the panel, on the grid behind them, which turns into a swipe past 6pt of
-  travel; the settings grid takes a drag in a gap on the grid itself (App grid, above). The cells
-  are deliberately not `Button`s: a button fires on mouse-up wherever the pointer has been, so a
-  swipe begun on an icon launched that app when it was released
+  turn a page and the accumulator would never reset; `PageSwipeAccumulator` splits on the phase
+  fields and gives the wheel its own path: one notch on whichever axis moves turns a page (Goran,
+  2026-12-22), and a fast spin turns one page until it pauses for 0.25s. Precise deltas do not make
+  a trackpad: wheel smoothers and remote desktops send them with no phase. Click-drag is a
+  `DragGesture(minimumDistance: 0)` on the panel's cells and on the grid behind them, which turns
+  into a swipe past 6pt of travel; the settings grid takes its drags as App grid above says. In the
+  panel both are measured in `PanelPager.space`, which stands still. How far the pages follow and
+  when a released swipe turns one is `PageSwipe`, the same for the panel and the grid. The cells are
+  deliberately not `Button`s: a button fires on mouse-up wherever the pointer has been, so a swipe
+  begun on an icon launched that app when it was released
 - **Where the scroll comes from**: one route for both. The settings window's grid and the menu bar
   panel use `ScrollWheelOverlay`, an `NSViewRepresentable` whose view installs a local `.scrollWheel`
   monitor and only asks whether the pointer is over its own bounds; it returns nil from `hitTest` so
@@ -205,21 +242,23 @@ Full checklist:
   only. The settings bar tries three spacings through `ViewThatFits` and the detail pane has a
   `minWidth` of 500, so the row never clips; the page preview sits at the right edge
 - **Per page**: `MenuBarFolder.itemsPerPage`, default 9, `decodeIfPresent` so folders.json written
-  before 1.1.4 still reads. The panel's height comes from `min(appCount, itemsPerPage)` rows, not
-  from the app count, so a folder of forty apps opens the same size as one of nine. There is no
-  grid height cap and no scroll view inside a page: a page is exactly its slots, so a cap would hide
-  rows with no way to reach them, and a scroll view would swallow the vertical half of every
-  gesture. `MenuBarManager` fits the page to the room under the menu bar instead:
-  `roomBelowMenuBar(for:)` measures from the status item window's bottom edge to the bottom of the
-  visible screen, less an 8pt margin, and when the page shape needs more than that, a page holds
-  fewer apps and the folder gets more pages
+  before 1.1.4 still reads. The menu offers `PageSizes.table`, only sizes that fill whole rows at
+  the folder's Per row, plus the saved size when the table does not have it: it stays until it is
+  changed. A new Per row takes the nearest size (`FolderStore.updateColumns`). The panel's height
+  comes from `min(appCount, itemsPerPage)` rows, not from the app count, so a folder of forty apps
+  opens the same size as one of nine. There is no grid height cap and no scroll view inside a page:
+  a page is exactly its slots, so a cap would hide rows with no way to reach them, and a scroll view
+  would swallow the vertical half of every gesture. `MenuBarManager` fits the page to the room under
+  the menu bar instead: `roomBelowMenuBar(for:)` measures from the status item window's bottom edge
+  to the bottom of the visible screen, less an 8pt margin, and when the page shape needs more than
+  that, a page holds fewer apps and the folder gets more pages
 - **Update checker**: `UpdateChecker`, an `@Observable` singleton started from
-  `applicationDidFinishLaunching`, ported from imperator-dock-folder 1.0.10. It is the app's only
+  `applicationDidFinishLaunching`, the same file as in imperator-dock-folder. It is the app's only
   network traffic and it is deliberate, so do not remove it as network code nobody asked for and do
   not widen what it sends. Once a day it makes one `GET` to
   `https://api.github.com/repos/goranimperator/imperator-menubarfolders/releases/latest` and sends
-  nothing but `Imperator-MenuBarFolders/<version>` as the User-Agent, which GitHub requires. The slug
-  is the GitHub name, not the checkout directory (`imperator-menubarfolders` against
+  nothing but `Imperator-MenuBarFolders/<version>` as the User-Agent, which GitHub requires. Name and
+  slug come from `AppIdentity`. The slug is the GitHub name, not the checkout directory (`imperator-menubarfolders` against
   `imperator-menu-bar-folders`). Rules it keeps: on by default with a switch, and **Check Now** runs
   even with the switch off; the notification permission is asked only when there is an update to
   report, never at launch; one notification per version, stored as `notifiedUpdateVersion`; a link
@@ -232,7 +271,9 @@ Full checklist:
   404 or the previous tag, which the checker treats as a failed check. A found update lives in
   `available`, apart from `status`: Check Now sets `.checking` and a failed re-check sets `.failed`,
   and when the update lived inside `status` either one threw a known update away. Only a successful
-  check changes it, and switching the check off clears it. The hourly tick exists only while the
+  check changes it, and switching the check off clears it. It is saved as `availableUpdate`, because
+  the check runs once a day and the notification comes once per version, so after a restart nothing
+  else said it; at launch it is dropped if it is no longer newer than the running version. The hourly tick exists only while the
   switch is on (`refreshSchedule()`). A version is recorded as notified once the user has answered
   the permission question, granted or not, so a denial is not asked again every day; a thrown error
   is not an answer and records nothing. `generation` is bumped when the switch goes off, and a
@@ -252,10 +293,13 @@ Full checklist:
   and a panel whose position now shows a different folder is closed. A panel that closes itself
   (Escape, an outside click) removes itself from `popovers`, comparing by identity so a newer panel
   for the same folder is not dropped. `objc_setAssociatedObject` carries the folder id on the button
-  for click routing. macOS puts a new item to the left of the earlier ones, so the first folder is
+  for click routing. The button's accessibility label is the folder's name: the tooltip alone reaches
+  VoiceOver as help. macOS puts a new item to the left of the earlier ones, so the first folder is
   the rightmost icon; that is the platform's order and the sidebar order follows it
 - Panel height calculated mathematically per folder (columns × rows) and handed to the panel through
-  `contentHeight`, because a SwiftUI fitting size a point short opens the panel clipped
+  `contentHeight`, because a SwiftUI fitting size a point short opens the panel clipped. The body is
+  built from the same constants, and `FolderPopoverView.itemsPerPage(_:appCount:columns:room:)`
+  counts the page dots' row when it fits a page to the room
 - Never go back to `NSPopover`. It draws neither the shape nor the corner macOS puts on a menu bar
   panel, and exposes no radius to set. `MenuBarPanel.swift` is brand book 6.1's class: a 16.75pt
   `.continuous` corner, the corner of macOS 27.3's own menu bar panels, and its top edge on the menu
@@ -275,8 +319,10 @@ Full checklist:
   on the control under the cursor. The status item's own window is excluded as well, or the panel
   closes a moment before `statusItemClicked` runs and the toggle reopens it
 - No arrow and no open or close animation. macOS 27's own menu bar panels have neither
-- Deleting the last folder reopens the settings window, because zero status items plus no dock icon would
-  otherwise leave the app unreachable
+- Zero status items plus no dock icon would leave the app unreachable, so the settings window opens
+  whenever `FolderStore.hasVisibleFolder` is false: after deleting the last folder, after hiding the
+  last visible one and at launch. Opening the app again always shows it
+  (`applicationShouldHandleReopen`), which also helps when the menu bar has no room for the icons
 
 ### Data flow
 
@@ -286,16 +332,29 @@ MenuBarManager creates one NSStatusItem per folder → click shows a MenuBarPane
 
 ```
 imperator.mk              # `make release`, shared by every Imperator app, generated from the brand book
+Tests/MenuBarFoldersTests # Swift Testing, run with `make test`
 release-notes.md          # The GitHub release notes, written before each release
 GATES.md                  # The gate ledger of the 2026-12-20 brand book pass and performance round
 Sources/MenuBarFolders/
   main.swift              # App bootstrap (.accessory), forced dark mode + red accent
   AppDelegate.swift       # Lifecycle, settings window, app menu with Cmd+Q
   AppColors.swift         # Centralized brand color (AppColors.brand)
+  AppIdentity.swift       # The app's name and GitHub slug, read by the files shared with DockFolders
   Models/                 # MenuBarFolder, AppEntry (Codable)
-  Services/               # FolderStore, FolderFile, MenuBarManager, MenuBarPanel, AppDiscovery, AppPresence, GridPaging, UpdateChecker, FolderIcons, SVGRenderer
-  Views/                  # ContentView, FolderList/Detail, AppGridCarousel, AppPicker, IconPicker, Popover, LaunchAtLogin, SidebarSettings, SidebarActionLabel, BrandSwitch, PressedButtonStyle, ResetIcon, ReorderDifference+Apply, DropLanding, UpdateCheckerView, AboutPanel
+  Services/               # FolderStore, FolderFile, MenuBarManager, MenuBarPanel, AppScan, AppDiscovery, VolumeScanSettings, Array+Merging, AppPresence, AppLocation, GridPaging, UpdateChecker, LaunchAtLogin, FolderIcons
+  Views/                  # ContentView, FolderList/Detail, AppGridCarousel, AppPicker, IconPicker, Popover, LaunchAtLoginToggle, LabelledPicker, GridPreview, SearchField, PageDots, AppCountText, SidebarSettings, SidebarActionLabel, BrandSwitch, PressedButtonStyle, ResetIcon, ReorderDifference+Apply, DropLanding, ClickAwayEndsEditing, UpdateCheckerView, AboutPanel
 ```
+
+### Shared with imperator-dock-folder
+
+Goran decided on 2026-12-22 that what the two apps have in common is written once and used by both.
+A file whose first line says so is the same file in both repos: change it in one, copy it to the
+other unchanged, and tell the other repo's session. What differs is a parameter or is in
+`AppIdentity.swift`. The tests for these files are shared too. `DropLanding.swift` carries no such
+line: it is the brand book's file, byte for byte, and so is `MenuBarPanel.swift`. The book's check
+stops on any difference, so a fix to either goes into the book first. The DockFolders tests are built
+together with the code, so a shared test imports the module only `#if canImport(MenuBarFolders)`.
+The settings are laid out differently on purpose (brand book 6.4): the sidebar accordion stays here.
 
 ## Brand Book
 
@@ -323,17 +382,17 @@ Key rules:
   sides and `boxInsetLeading` / `boxInsetTrailing` are gone with it. The folder name sits above the
   app count in one `VStack(alignment: .leading, spacing: 2)`: the name 13pt `.primary`, the count
   11pt regular `.secondary`, and the glyph and grip `.secondary` too. The eye and trash are always
-  shown, 13pt `.secondary` in `PressedButtonStyle`, and nothing in the row changes under the pointer
+  shown, 13pt `.secondary` in `PressedButtonStyle`, and nothing in the row changes under the pointer.
+  The window opens on the first folder with that row marked, unless a panel asked for another one
 - **Detail pane**: two rows of chrome over the grid, the shape imperator-dock-folder uses. The
   header carries the folder icon button, the name, then Arrange (or Done) and Add Apps; the bar under it
   carries Icon, Per row, Per page and the dot-matrix page preview. One constant,
   `FolderDetailView.paneInset`, insets both, so everything lines up down each edge
-- **External drives**: `ExternalDrivesView` is the first row inside the Settings accordion, with
-  the other settings. The master switch is **Scan drives for apps**; one row per mounted drive
-  follows, indented 12pt, and the list refreshes on `NSWorkspace.didMountNotification` and
-  `didUnmountNotification`. The per-drive switch reads as "scan this drive", so it is the inverse of
-  the stored exclusion. Every switch in the sidebar is a `BrandSwitch`: see Sidebar switches below
-  for how it is scaled onto the margin
+- **External drives**: `ExternalDrivesView` is the first row inside the Settings accordion, with the
+  other settings. The master switch is **Scan drives for apps**; one row per mounted drive follows,
+  indented 12pt, and the list refreshes on `NSWorkspace.didMountNotification` and
+  `didUnmountNotification`. Each drive's switch reads "scan this drive". Every switch in the sidebar
+  is a `BrandSwitch`: see Sidebar switches below for how it is scaled onto the margin
 - **Hidden folders**: `MenuBarFolder.isHidden`. `syncStatusItems` filters on it, so a hidden folder
   keeps its apps and its settings row but owns no status item. Hiding the last visible folder
   reopens the settings window, the same guard deleting the last folder uses
@@ -355,7 +414,9 @@ Key rules:
     rows: 10 above the header, 16 below it while open (10 shut), 12 between options, 12 under the
     last, 20 at the edges. Check for updates has two lines, and its status line sits the same 12
     under the switch, not DockFolders' 3 between a title and its fine print, so the two read as two
-    rows of one list. A row that pads itself cannot be told apart from the gap between rows. The switch claims a 24pt box in layout whatever
+    rows of one list. A waiting update gets a third line for Download and Check Now: beside the
+    text they cut it short at the sidebar's usual width. A row that pads itself cannot be told apart
+    from the gap between rows. The switch claims a 24pt box in layout whatever
     it draws, which made every gap look twice as big, so each row that holds a switch is held to
     16pt with `.frame(height: 16)`
   - No dividers between the rows: with one above and below each, every setting sat in its own
@@ -369,7 +430,7 @@ Key rules:
   scaled with `anchor: .leading`, 8pt from the label as drawn. The update buttons, Check Now and
   Download, are plain text in `PressedButtonStyle` rather than stock `Button`s, because the forced
   accent would make a stock button's label red
-- **Open at Login**: brand book §7.2, defined in LaunchAtLogin.swift. `LaunchAtLogin` is one shared
+- **Open at Login**: brand book §7.2, Services/LaunchAtLogin.swift. `LaunchAtLogin` is one shared
   `@Observable` value for the whole app, read from `SMAppService.mainApp.status` off the main thread
   whenever a switch shows: when the view appears, and through one app-wide observer when the app
   becomes active, because the sidebar copy lives as long as the settings window and System
@@ -380,7 +441,8 @@ Key rules:
   label left and a `BrandSwitch` at the row's end like every other row there. A click registers in
   the binding's setter, `set(_:)`, never an `onChange`: an `onChange` would answer the re-read by
   calling register() again. `set(_:)` then reads the status back, so the switch shows what macOS
-  did, and a login item that needs approval opens Login Items in System Settings. Neither switch
+  did, logs what macOS answered when it said no, and a login item that needs approval opens Login
+  Items in System Settings. Neither switch
   carries a fixed frame or a cursor modifier: on macOS 27 it claims 54x24pt in layout and
   `scaleEffect` shrinks only the drawing, so each row is `.frame(height: 16)`
 - **Panel header**: the folder's own menu bar glyph at 16pt via `folderStatusIcon`, rendered as a
@@ -398,7 +460,7 @@ Key rules:
   .accessory app deactivates on the first click anywhere else
 - **Main-actor**: AppDelegate is `@MainActor`; main.swift builds it with `MainActor.assumeIsolated`
 - **Hover cursor**: never change it. Clickable non-button elements keep the macOS default arrow, the same as the rest of the system
-- **Cryptex symlinks**: AppDiscovery uses string-based `contentsOfDirectory(atPath:)` + `resolvingSymlinksInPath()` (§22)
+- **Cryptex symlinks**: AppScan uses string-based `contentsOfDirectory(atPath:)` + `resolvingSymlinksInPath()` (§22)
 - **SPM note**: Asset catalogs don't compile in SPM, so there is no asset catalog in this repo. The
   red accent comes from the UserDefaults override, and menu bar icons are SF Symbols, or a pasted
   SVG, drawn by the system
@@ -406,9 +468,9 @@ Key rules:
 ## Conventions
 
 - `defaultIsolation(MainActor.self)` makes @MainActor the default; only `nonisolated` and
-  `@concurrent` are worth writing. `AppDiscovery`, `VolumeScanSettings` and `DiscoveredApp` are
-  `nonisolated` because the picker's scan and the drive list run off the main actor, in the
-  `@concurrent` `scanInstalledApps()` and `scanExternalVolumes()`. The picker awaits its scan
+  `@concurrent` are worth writing. `AppScan`, `AppDiscovery`, `VolumeScanSettings`, `ExternalDrive` and
+  `DiscoveredApp` are `nonisolated` because the picker's scan and the drive list run off the main
+  actor, in the `@concurrent` `scanInstalledApps()` and `ExternalDrive.mounted()`. The picker awaits its scan
   straight from `.task`, so closing the picker cancels it. `MenuBarPanel` has an `isolated deinit`, so its
   `stopMonitoring()` stays on the main actor with the monitors it removes
 - English only in filenames, comments, UI strings, and file content

@@ -58,7 +58,9 @@ struct SidebarSettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressedButtonStyle())
-            .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+            // The dot is a shape, so the words for it go here.
+            .accessibilityValue((isExpanded ? "expanded" : "collapsed")
+                + (checker.available.map { ", version \($0.version) is available" } ?? ""))
 
             if isExpanded {
                 // No dividers in here. With one above and below each row, every

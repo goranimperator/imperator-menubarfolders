@@ -1,3 +1,5 @@
+// The same file in Imperator MenuBarFolders and Imperator DockFolders. Change it in one and copy
+// it to the other unchanged.
 import SwiftUI
 
 /// Brandbook 7.1: a plain button with no hover state. Text and icons stay at full opacity

@@ -70,6 +70,8 @@ class MenuBarManager: NSObject {
         guard let button = item.button else { return }
         button.image = statusBarIcon(for: folder)
         button.toolTip = folder.name
+        // The tooltip reaches VoiceOver as help, not as the name of the icon.
+        button.setAccessibilityLabel(folder.name)
         objc_setAssociatedObject(button, &folderIDKey, folder.id.uuidString, .OBJC_ASSOCIATION_RETAIN)
     }
 
@@ -128,12 +130,8 @@ class MenuBarManager: NSObject {
         // menu bar, and its header and footer, Quit and Settings with them, would
         // run off the screen. Reduce what a page holds instead: fewer apps per
         // page, more pages, everything still reachable.
-        let room = Self.roomBelowMenuBar(for: button)
-        let fitting = FolderPopoverView.slotsThatFit(
-            availableHeight: FolderPopoverView.availableGridHeight(totalAvailable: room),
-            columns: cols
-        )
-        let perPage = max(1, min(folder.itemsPerPage, fitting))
+        let perPage = FolderPopoverView.itemsPerPage(folder.itemsPerPage, appCount: folder.apps.count, columns: cols,
+                                                     room: Self.roomBelowMenuBar(for: button))
         let gridHeight = FolderPopoverView.calculateGridHeight(appCount: folder.apps.count, columns: cols, itemsPerPage: perPage)
         let totalHeight = FolderPopoverView.calculateTotalHeight(appCount: folder.apps.count, columns: cols, itemsPerPage: perPage)
         let totalWidth = FolderPopoverView.calculateWidth(columns: cols)
@@ -144,7 +142,7 @@ class MenuBarManager: NSObject {
             gridHeight: gridHeight,
             onOpenApp: { [weak self] app in
                 self?.closePopover(for: folderID)
-                NSWorkspace.shared.open(app.url)
+                self?.open(app)
             },
             onOpenSettings: { [weak self] in
                 self?.closePopover(for: folderID)
@@ -190,6 +188,20 @@ class MenuBarManager: NSObject {
         panel.show(from: button)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKey()
+    }
+
+    /// The panel has closed by now, so an app that does not open would leave the user with nothing.
+    private func open(_ app: AppEntry) {
+        let place = AppLocation.find(app.url) {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleIdentifier)
+        }
+        if let place, NSWorkspace.shared.open(place) { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "\(app.displayName) could not be opened"
+        alert.informativeText = place.map { "macOS could not open the app at \($0.fileSystemPath)." }
+            ?? "It is not at \(app.path). It may have been moved or deleted, or it is on a drive that is not connected."
+        alert.runModal()
     }
 
     private func closePopover(for folderID: UUID) {

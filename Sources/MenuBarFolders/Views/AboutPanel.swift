@@ -67,7 +67,7 @@ struct AboutView: View {
                 .interpolation(.high)
                 .frame(width: 64, height: 64)
 
-            Text("Imperator MenuBarFolders")
+            Text(AppIdentity.name)
                 .font(.headline)
 
             Text("Version \(version) (Build \(build))")

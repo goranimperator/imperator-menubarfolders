@@ -21,8 +21,10 @@ struct FolderPopoverView: View {
 
     private static let widthPerColumn: CGFloat = 80
     private static let cellHeight: CGFloat = 68
-    private static let gridSpacing: CGFloat = 12
-    /// Brandbook 4.1: the grid's band is 16pt at the sides and 12pt above and below.
+    /// The gap in the settings grid too.
+    private static let gridSpacing = GridMetrics.spacing
+    /// Brandbook 4.1: the grid's band is 16pt at the sides and 12pt above and below. Both
+    /// sides together.
     private static let gridPaddingH: CGFloat = 32
     private static let gridPaddingV: CGFloat = 24
     static let headerHeight: CGFloat = 40
@@ -37,8 +39,9 @@ struct FolderPopoverView: View {
     // Brandbook 7.11's empty state measures 130pt (NSHostingView's fitting size);
     // the 3pt over it is the margin the old constant kept over its measured 123.
     private static let emptyStateHeight: CGFloat = 133
-    /// The dots under the grid: the 7pt circle plus 9pt above and below it.
-    private static let pageIndicatorHeight: CGFloat = 25
+    /// The dots under the grid, with the padding above and below them.
+    private static let pageIndicatorPadding: CGFloat = 9
+    private static let pageIndicatorHeight = PageDots.size + pageIndicatorPadding * 2
 
     /// Sized from one page, not from the whole folder: a folder of forty apps
     /// opens the same height as a folder of nine and swipes sideways for the
@@ -47,8 +50,8 @@ struct FolderPopoverView: View {
     static func calculateGridHeight(appCount: Int, columns: Int, itemsPerPage: Int) -> CGFloat {
         guard appCount > 0 else { return emptyStateHeight }
         let onOnePage = min(appCount, itemsPerPage)
-        let rowCount = Int(ceil(Double(onOnePage) / Double(columns)))
-        var height = CGFloat(rowCount) * cellHeight + CGFloat(max(rowCount - 1, 0)) * gridSpacing + gridPaddingV
+        let rows = rowCount(items: onOnePage, columns: columns)
+        var height = CGFloat(rows) * cellHeight + CGFloat(rows - 1) * gridSpacing + gridPaddingV
         if pageCount(appCount: appCount, itemsPerPage: itemsPerPage) > 1 {
             height += pageIndicatorHeight
         }
@@ -70,14 +73,27 @@ struct FolderPopoverView: View {
     /// on a short display is reduced rather than letting the panel grow past
     /// what the screen shows and crop its own header and footer.
     static func slotsThatFit(availableHeight: CGFloat, columns: Int) -> Int {
-        GridMetrics.slotsThatFit(availableHeight: availableHeight, columns: columns,
-                                 cellHeight: cellHeight, padding: gridPaddingV)
+        // One row at least: a panel with no room for even that is a display problem, not a
+        // reason to draw an empty page.
+        let rows = max(1, Int((availableHeight - gridPaddingV + gridSpacing) / (cellHeight + gridSpacing)))
+        return rows * columns
     }
 
     /// What is left for the grid once the header, the footer and the two
     /// dividers have taken theirs.
     static func availableGridHeight(totalAvailable: CGFloat) -> CGFloat {
         totalAvailable - headerHeight - footerHeight - 2
+    }
+
+    /// How many of the `wanted` apps a page holds in a panel that has `room` points of height.
+    ///
+    /// Worked out a second time when the folder needs more than one page: the dots under the grid
+    /// take a row of their own, and without it the panel came out up to 25pt too tall.
+    static func itemsPerPage(_ wanted: Int, appCount: Int, columns: Int, room: CGFloat) -> Int {
+        let grid = availableGridHeight(totalAvailable: room)
+        let page = max(1, min(wanted, slotsThatFit(availableHeight: grid, columns: columns)))
+        guard pageCount(appCount: appCount, itemsPerPage: page) > 1 else { return page }
+        return max(1, min(wanted, slotsThatFit(availableHeight: grid - pageIndicatorHeight, columns: columns)))
     }
 
     static func calculateTotalHeight(appCount: Int, columns: Int, itemsPerPage: Int) -> CGFloat {
@@ -96,6 +112,7 @@ struct FolderPopoverView: View {
                     Image(nsImage: img)
                         .renderingMode(.template)
                         .foregroundStyle(.primary)
+                        .accessibilityHidden(true)   // the name beside it says it
                 }
                 Text(folder.name)
                     .font(.headline)
@@ -143,15 +160,14 @@ struct FolderPopoverView: View {
                 }
                 .buttonStyle(PressedButtonStyle())
 
-                // Brand book §10.1: About sits next to Quit in the footer. It closes the
-                // popover first, because .applicationDefined would otherwise leave it
-                // hanging open behind the panel.
+                // Brand book §10.1: About sits next to Quit in the footer. It closes this
+                // panel first, so the About window does not open behind it.
                 Button(action: onShowAbout) {
                     Text("About")
                         .font(.caption)
                 }
                 .buttonStyle(PressedButtonStyle())
-                .help("About Imperator MenuBarFolders")
+                .help("About \(AppIdentity.name)")
 
                 Button(action: onQuit) {
                     Text("Quit")
@@ -216,7 +232,7 @@ struct FolderPopoverView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture(minimumDistance: 0)
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(PanelPager.space))
                             .onChanged { pager.dragChanged($0.translation.width, totalPages: pages) }
                             .onEnded { pager.dragEnded($0, width: width, totalPages: pages) }
                     )
@@ -229,15 +245,15 @@ struct FolderPopoverView: View {
                 PageStrip(pager: pager, width: width) {
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(0..<pages, id: \.self) { page in
-                            LazyVGrid(columns: columns, spacing: 12) {
+                            LazyVGrid(columns: columns, spacing: Self.gridSpacing) {
                                 ForEach(apps(onPage: page)) { app in
                                     PanelAppCell(app: app, name: app.displayName,
                                                  pager: pager, width: width, totalPages: pages,
                                                  onOpen: onOpenApp)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
+                            .padding(.horizontal, Self.gridPaddingH / 2)
+                            .padding(.vertical, Self.gridPaddingV / 2)
                             .frame(width: width)
                             .frame(maxHeight: .infinity, alignment: .topLeading)
                         }
@@ -246,18 +262,15 @@ struct FolderPopoverView: View {
             }
             .frame(width: width)
             .frame(maxHeight: .infinity, alignment: .topLeading)
+            // Swipes are measured here, in a space that stands still. In a cell's own, which the
+            // swipe moves, each reading came back less what the swipe had moved already: a drag
+            // from an icon shook and followed at half speed.
+            .coordinateSpace(.named(PanelPager.space))
             .clipped()
 
             if pages > 1 {
-                HStack(spacing: 6) {
-                    ForEach(0..<pages, id: \.self) { index in
-                        Circle()
-                            .fill(index == pager.currentPage ? Color.primary : Color.secondary.opacity(0.4))
-                            .frame(width: 7, height: 7)
-                            .onTapGesture { pager.turn(to: index) }
-                    }
-                }
-                .padding(.vertical, 9)
+                PageDots(count: pages, current: pager.currentPage) { pager.turn(to: $0) }
+                    .padding(.vertical, Self.pageIndicatorPadding)
             }
         }
     }
@@ -278,6 +291,8 @@ final class PanelPager {
 
     /// How far a press travels before it stops being a click.
     static let swipeSlop: CGFloat = 6
+    /// The name of the coordinate space swipes are measured in.
+    nonisolated static let space = "panel"
     static let pageTurn = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.86)
 
     /// Click and drag sideways, the way the pages move under a finger on a phone.
@@ -287,7 +302,7 @@ final class PanelPager {
             isSwiping = true
         }
         guard isSwiping else { return }
-        dragOffset = rubberBanded(translation, totalPages: totalPages)
+        dragOffset = PageSwipe.follow(translation, page: currentPage, pageCount: totalPages)
     }
 
     /// Ends a swipe and turns the page if it went far or fast enough. Returns false
@@ -296,17 +311,9 @@ final class PanelPager {
     func dragEnded(_ value: DragGesture.Value, width: CGFloat, totalPages: Int) -> Bool {
         guard isSwiping else { return false }
         isSwiping = false
-        let threshold = width * 0.2
-        // A quick flick turns the page even if it did not travel far.
-        let travel = abs(value.predictedEndTranslation.width) > abs(value.translation.width)
-            ? value.predictedEndTranslation.width
-            : value.translation.width
+        let page = PageSwipe.target(from: currentPage, pageCount: totalPages, release: value, width: width)
         withAnimation(Self.pageTurn) {
-            if travel < -threshold && currentPage < totalPages - 1 {
-                currentPage += 1
-            } else if travel > threshold && currentPage > 0 {
-                currentPage -= 1
-            }
+            currentPage = page
             dragOffset = 0
         }
         return true
@@ -314,14 +321,6 @@ final class PanelPager {
 
     func turn(to page: Int) {
         withAnimation(Self.pageTurn) { currentPage = page }
-    }
-
-    /// Past the first or last page the strip follows the pointer at a third of
-    /// the distance, so it gives without pretending there is more.
-    private func rubberBanded(_ translation: CGFloat, totalPages: Int) -> CGFloat {
-        let pastStart = currentPage == 0 && translation > 0
-        let pastEnd = currentPage >= totalPages - 1 && translation < 0
-        return pastStart || pastEnd ? translation / 3 : translation
     }
 }
 
@@ -387,7 +386,7 @@ private struct PanelAppCell: View {
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .onHover { isHovered = $0 }
         .gesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(PanelPager.space))
                 .onChanged { pager.dragChanged($0.translation.width, totalPages: totalPages) }
                 .onEnded { value in
                     if pager.dragEnded(value, width: width, totalPages: totalPages) { return }

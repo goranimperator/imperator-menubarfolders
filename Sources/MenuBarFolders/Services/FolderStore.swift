@@ -40,6 +40,20 @@ final class FolderStore {
         load()
     }
 
+    /// Whether any folder has a menu bar icon. Without one the settings window is the only way in:
+    /// an LSUIElement app has no Dock icon.
+    var hasVisibleFolder: Bool { folders.contains { !$0.isHidden } }
+
+    /// Whether the latest save failed. The next one that works clears it.
+    private var saveFailed = false
+
+    /// What to tell the user while changes are not reaching the disk. Every create and rename would
+    /// otherwise look as if it worked and be gone at the next launch.
+    var saveProblem: String? {
+        if savingBlocked { return "Changes are not being saved. folders.json could not be read." }
+        return saveFailed ? "The last change was not saved. folders.json could not be written." : nil
+    }
+
     private func load() {
         let result = FolderFile.load(from: storageURL)
         folders = result.folders
@@ -60,10 +74,10 @@ final class FolderStore {
         do {
             let data = try JSONEncoder().encode(folders)
             try data.write(to: storageURL, options: .atomic)
+            if saveFailed { saveFailed = false }
         } catch {
-            // Not silent any more: a failed save used to vanish, and the next launch then
-            // opened on the old file with nothing to say why.
             NSLog("MenuBarFolders: could not save folders.json: \(error)")
+            saveFailed = true
         }
     }
 
@@ -81,28 +95,20 @@ final class FolderStore {
         reindex()
         save()
         syncMenuBar()
-        // With no folders there are no status items, and an LSUIElement app has no
-        // Dock icon -- closing the settings window would leave no way back in.
-        if folders.isEmpty {
-            AppDelegate.shared?.showSettingsWindow()
-        }
+        if !hasVisibleFolder { AppDelegate.shared?.showSettingsWindow() }
     }
 
     func renameFolder(_ folder: MenuBarFolder, to name: String) {
-        guard let name = MenuBarFolder.cleanName(name),
-              let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].name = name
-        save()
-        syncMenuBar()
+        guard let name = MenuBarFolder.cleanName(name) else { return }
+        change(folder, syncingMenuBar: true) { $0.name = name }
     }
 
     func updateIcon(for folder: MenuBarFolder, iconName: String, customSVG: String? = nil) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
         FolderIcons.forgetCustomIcons(of: folder.id)
-        folders[idx].iconName = iconName
-        folders[idx].customSVG = customSVG
-        save()
-        syncMenuBar()
+        change(folder, syncingMenuBar: true) {
+            $0.iconName = iconName
+            $0.customSVG = customSVG
+        }
     }
 
     /// Adds what is not in the folder yet and saves once, however many apps were picked:
@@ -118,9 +124,7 @@ final class FolderStore {
     }
 
     func removeApp(from folder: MenuBarFolder, app: AppEntry) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].apps.removeAll { $0.bundleIdentifier == app.bundleIdentifier }
-        save()
+        change(folder) { $0.apps.removeAll { $0.bundleIdentifier == app.bundleIdentifier } }
     }
 
     func renameApp(in folder: MenuBarFolder, app: AppEntry, to newName: String) {
@@ -133,43 +137,33 @@ final class FolderStore {
         save()
     }
 
+    /// A new width also takes the nearest page size that fills whole rows there.
     func updateColumns(for folder: MenuBarFolder, columns: Int) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].columnsPerRow = MenuBarFolder.clamp(columns, to: MenuBarFolder.columnRange)
-        save()
-    }
-
-    func updateItemsPerPage(for folder: MenuBarFolder, itemsPerPage: Int) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].itemsPerPage = MenuBarFolder.clamp(itemsPerPage, to: MenuBarFolder.itemsPerPageRange)
-        save()
-    }
-
-    func updateIconSize(for folder: MenuBarFolder, size: Int) {
-        guard MenuBarFolder.iconSizes.contains(size),
-              let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        FolderIcons.forgetCustomIcons(of: folder.id)
-        folders[idx].menuBarIconSize = size
-        save()
-        syncMenuBar()
-    }
-
-    func toggleHidden(for folder: MenuBarFolder) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }) else { return }
-        folders[idx].isHidden.toggle()
-        save()
-        syncMenuBar()
-        // Hiding the last visible folder leaves no status items, and an
-        // LSUIElement app has no Dock icon, so closing the settings window would
-        // leave no way back in. Same trap as deleting the last folder.
-        if folders.allSatisfy({ $0.isHidden }) {
-            AppDelegate.shared?.showSettingsWindow()
+        let columns = MenuBarFolder.clamp(columns, to: MenuBarFolder.columnRange)
+        change(folder) {
+            guard columns != $0.columnsPerRow else { return }
+            $0.columnsPerRow = columns
+            $0.itemsPerPage = PageSizes.nearest(to: $0.itemsPerPage, columns: columns)
         }
     }
 
-    /// Takes the whole order rather than a move, because the rows reorder by hand
-    /// now: the list has already settled into this arrangement by the time the
-    /// drag ends, and this is the one write that drop makes.
+    func updateItemsPerPage(for folder: MenuBarFolder, itemsPerPage: Int) {
+        change(folder) { $0.itemsPerPage = MenuBarFolder.clamp(itemsPerPage, to: MenuBarFolder.itemsPerPageRange) }
+    }
+
+    func updateIconSize(for folder: MenuBarFolder, size: Int) {
+        guard MenuBarFolder.iconSizes.contains(size) else { return }
+        FolderIcons.forgetCustomIcons(of: folder.id)
+        change(folder, syncingMenuBar: true) { $0.menuBarIconSize = size }
+    }
+
+    func toggleHidden(for folder: MenuBarFolder) {
+        change(folder, syncingMenuBar: true) { $0.isHidden.toggle() }
+        if !hasVisibleFolder { AppDelegate.shared?.showSettingsWindow() }
+    }
+
+    /// Takes the whole order rather than a move: the drop has already applied SwiftUI's
+    /// difference to it, and this is the one write that drop makes.
     func reorderFolders(to ordered: [MenuBarFolder]) {
         guard ordered.count == folders.count else { return }
         folders = ordered
@@ -179,10 +173,16 @@ final class FolderStore {
     }
 
     func reorderApps(in folder: MenuBarFolder, to ordered: [AppEntry]) {
-        guard let idx = folders.firstIndex(where: { $0.id == folder.id }),
-              ordered.count == folders[idx].apps.count else { return }
-        folders[idx].apps = ordered
+        change(folder) { if ordered.count == $0.apps.count { $0.apps = ordered } }
+    }
+
+    /// Looks the folder up, changes it where it lies and saves. The views hold copies, so nothing
+    /// is ever written back from one.
+    private func change(_ folder: MenuBarFolder, syncingMenuBar: Bool = false, _ edit: (inout MenuBarFolder) -> Void) {
+        guard let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        edit(&folders[index])
         save()
+        if syncingMenuBar { syncMenuBar() }
     }
 
     private func reindex() {

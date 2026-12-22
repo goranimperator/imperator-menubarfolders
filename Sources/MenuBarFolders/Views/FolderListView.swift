@@ -83,6 +83,7 @@ struct FolderListView: View {
             DragGrip()
                 .help("Drag to reorder")
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)   // Move Up and Move Down are its VoiceOver path
 
             // The folder's own menu bar glyph, so a pasted custom SVG shows here
             // too. Template rendering lets it take the row's foreground, and the
@@ -97,6 +98,7 @@ struct FolderListView: View {
             }
             .frame(width: DragGrip.height, height: DragGrip.height)
             .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 // Brandbook 7.5: names in a row are 13pt.
@@ -106,10 +108,14 @@ struct FolderListView: View {
                     .foregroundStyle(.primary)
 
                 // Brandbook 3.2: status and metadata are 11pt regular, under the name.
-                Text("\(folder.apps.count) apps")
+                Text(appCountText(folder.apps.count))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
+            // The tap that selects the row is on all of it, which VoiceOver cannot press.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { selectedFolder = folder }
 
             Spacer()
 
@@ -123,6 +129,8 @@ struct FolderListView: View {
                 }
                 .buttonStyle(PressedButtonStyle())
                 .help(folder.isHidden ? "Show in the menu bar" : "Hide from the menu bar")
+                // The eye's own name is "Show", which is the opposite of what it does here.
+                .accessibilityLabel("\(folder.isHidden ? "Show" : "Hide") \(folder.name)")
 
                 Button(action: {
                     folderToDelete = folder
@@ -134,6 +142,7 @@ struct FolderListView: View {
                 }
                 .buttonStyle(PressedButtonStyle())
                 .help("Delete")
+                .accessibilityLabel("Delete \(folder.name)")
             }
         }
         // Inner padding, inside the fill. Reaches the 20pt margin the rows below
@@ -164,11 +173,7 @@ struct FolderListView: View {
     /// Keyboard and VoiceOver path: a row that only a pointer can move is a control
     /// half finished.
     private func move(_ folder: MenuBarFolder, by step: Int) {
-        var next = store.folders
-        guard let from = next.firstIndex(where: { $0.id == folder.id }) else { return }
-        let to = min(max(from + step, 0), next.count - 1)
-        guard to != from else { return }
-        next.insert(next.remove(at: from), at: to)
+        guard let next = store.folders.moving(folder.id, by: step) else { return }
         withAnimation(Self.settle) { store.reorderFolders(to: next) }
     }
 }

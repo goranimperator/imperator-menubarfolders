@@ -34,17 +34,9 @@ struct AppPickerView: View {
             }
             .padding()
 
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search apps", text: $searchText)
-                    .textFieldStyle(.plain)
-            }
-            .padding(8)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(.rect(cornerRadius: 8))
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+            SearchField(prompt: "Search apps", text: $searchText)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
 
             Divider()
 
@@ -59,13 +51,12 @@ struct AppPickerView: View {
                 // The scan is a heuristic and never complete: it stops at the depth cap,
                 // skips drives the user switched off, and never looks at network shares.
                 // The file dialog reaches an app anywhere.
-                Button(action: chooseAppFromDisk) {
-                    Label("Choose", systemImage: "folder")
-                }
-                // main.swift forces the system accent to the brand red, so a stock
-                // button's label and glyph would come out red. Same reason the detail
-                // header puts its controls back on the neutral.
-                .tint(.primary)
+                Button("Choose Apps\u{2026}", action: chooseAppsFromDisk)
+                    .buttonStyle(.bordered)
+                    // main.swift forces the system accent to the brand red, so a stock
+                    // button's label would come out red. Same reason the detail header
+                    // puts its controls back on the neutral.
+                    .tint(.primary)
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
@@ -74,7 +65,8 @@ struct AppPickerView: View {
         .task {
             let apps = await AppDiscovery.scanInstalledApps()
             guard !Task.isCancelled else { return }
-            allApps = apps
+            // An app chosen in the file dialog meanwhile is in the list already.
+            allApps = AppDiscovery.adding(allApps, to: apps)
             isScanning = false
         }
     }
@@ -103,7 +95,7 @@ struct AppPickerView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 // Brandbook 7.11: help text is .caption .secondary, never .tertiary.
-                Text("Use Choose to pick one from anywhere on disk.")
+                Text("Use Choose Apps to pick one from anywhere on disk.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -156,38 +148,35 @@ struct AppPickerView: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !alreadyAdded else { return }
-            if isSelected {
-                selectedIDs.remove(app.bundleIdentifier)
-            } else {
-                selectedIDs.insert(app.bundleIdentifier)
-            }
-        }
+        .onTapGesture { if !alreadyAdded { toggle(app) } }
         .opacity(alreadyAdded ? 0.5 : 1.0)
+        // One element that says its name and whether it is picked. The tap is not something
+        // VoiceOver can press.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if !alreadyAdded { toggle(app) } }
+    }
+
+    private func toggle(_ app: DiscoveredApp) {
+        if selectedIDs.remove(app.bundleIdentifier) == nil { selectedIDs.insert(app.bundleIdentifier) }
     }
 
     /// Picked apps go into the list already selected rather than straight into the folder,
     /// so everything in this sheet is added by the one Done button.
-    private func chooseAppFromDisk() {
+    private func chooseAppsFromDisk() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.applicationBundle]
         panel.prompt = "Choose"
-        panel.message = "Choose an app to add to this folder"
+        panel.message = "Choose apps to add to this folder"
 
         guard panel.runModal() == .OK else { return }
 
-        for url in panel.urls {
-            guard let app = AppDiscovery.discoveredApp(at: url) else { continue }
-            if !allApps.contains(where: { $0.bundleIdentifier == app.bundleIdentifier }) {
-                allApps.insert(app, at: 0)
-            }
-            guard !existingBundleIDs.contains(app.bundleIdentifier) else { continue }
-            selectedIDs.insert(app.bundleIdentifier)
-        }
+        let chosen = panel.urls.compactMap(AppDiscovery.discoveredApp(at:))
+        allApps = AppDiscovery.adding(chosen, to: allApps)
+        selectedIDs.formUnion(chosen.map(\.id).filter { !existingBundleIDs.contains($0) })
 
         // A search term that does not match the chosen app would otherwise hide the row
         // the user just picked.

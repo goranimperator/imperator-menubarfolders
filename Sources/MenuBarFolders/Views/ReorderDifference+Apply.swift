@@ -1,3 +1,5 @@
+// The same file in Imperator MenuBarFolders and Imperator DockFolders. Change it in one and copy
+// it to the other unchanged.
 import SwiftUI
 
 /// The move SwiftUI hands over when a dragged item is dropped, applied to the list.
@@ -29,5 +31,18 @@ extension ReorderDifference where CollectionID == ReorderableSingleCollectionIde
         case .end:
             collection.append(contentsOf: moved)
         }
+    }
+}
+
+extension Array where Element: Identifiable {
+    /// The list with one item moved `step` places, the path for the keyboard and VoiceOver. Nil when
+    /// the item already stands at that end, so nothing is saved for a move that goes nowhere.
+    func moving(_ id: Element.ID, by step: Int) -> [Element]? {
+        guard let from = firstIndex(where: { $0.id == id }) else { return nil }
+        let to = Swift.min(Swift.max(from + step, 0), count - 1)
+        guard to != from else { return nil }
+        var moved = self
+        moved.insert(moved.remove(at: from), at: to)
+        return moved
     }
 }

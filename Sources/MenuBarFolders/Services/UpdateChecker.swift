@@ -1,3 +1,5 @@
+// The same file in Imperator MenuBarFolders and Imperator DockFolders. Change it in one and copy
+// it to the other unchanged. What differs is in AppIdentity.swift.
 import AppKit
 import Observation
 import UserNotifications
@@ -7,20 +9,19 @@ import UserNotifications
 /// Once a day, it asks GitHub for the latest published release of this repo and
 /// compares its tag with the running version. That one request is the app's only
 /// network traffic, and nothing goes with it but the app's name and version as
-/// the User-Agent GitHub requires. A newer version shows as a row in the
-/// settings window sidebar and as one macOS notification per version; clicking
-/// either opens the release page. Installing stays manual, as the README's
-/// Install section describes: this app is not notarized, so it does not replace
-/// itself.
+/// the User-Agent GitHub requires. A newer version shows in the settings and as
+/// one macOS notification per version; clicking either opens the release page.
+/// Installing stays manual, as the README's Install section describes: this app
+/// is not notarized, so it does not replace itself.
 ///
 /// The notification permission is asked for the first time there is an update to
-/// report, not at first launch. The switch in the sidebar turns the check off.
+/// report, not at first launch. The switch in the settings turns the check off.
 @MainActor
 @Observable
 final class UpdateChecker: NSObject {
     static let shared = UpdateChecker()
 
-    struct Release: Equatable {
+    struct Release: Codable, Equatable {
         let version: String
         let page: URL
     }
@@ -36,7 +37,8 @@ final class UpdateChecker: NSObject {
     private(set) var status: Status = .idle
 
     /// The newer release the last successful check found. Drives the row in the
-    /// sidebar.
+    /// settings, and is kept between launches: the check runs once a day and the
+    /// notification comes once per version, so after a restart nothing else says it.
     ///
     /// Held apart from `status` on purpose. Check Now sets `.checking` and a
     /// failed re-check sets `.failed`; when the update lived inside `status`,
@@ -45,20 +47,45 @@ final class UpdateChecker: NSObject {
     /// a successful check changes it, and switching the check off clears it.
     private(set) var available: Release?
 
-    // The three lines that differ per app. `repoSlug` is the name GitHub uses,
-    // which is not the local directory name here: the checkout is
-    // imperator-menu-bar-folders and the repo is imperator-menubarfolders.
-    private static let repoSlug = "goranimperator/imperator-menubarfolders"
-    private static let appName = "Imperator MenuBarFolders"
-    private static let userAgentName = "Imperator-MenuBarFolders"
-
     static let enabledKey = "checkForUpdates"
     private static let lastCheckKey = "lastUpdateCheck"
     private static let notifiedKey = "notifiedUpdateVersion"
+    private static let availableKey = "availableUpdate"
     private static let interval: TimeInterval = 24 * 60 * 60
-    private static let latestURL = URL(string: "https://api.github.com/repos/\(repoSlug)/releases/latest")!
+    private static let latestURL = URL(string: "https://api.github.com/repos/\(AppIdentity.repoSlug)/releases/latest")!
 
     @ObservationIgnored private var timer: Timer?
+    /// Settings and a version of its own let a test run a checker beside the app's.
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let version: String
+
+    init(defaults: UserDefaults = .standard, version: String = UpdateChecker.currentVersion) {
+        self.defaults = defaults
+        self.version = version
+        super.init()
+        guard let saved = defaults.data(forKey: Self.availableKey),
+              let release = try? JSONDecoder().decode(Release.self, from: saved) else { return }
+        // It has been installed since when it is no longer the newer one.
+        if Self.isNewer(release.version, than: version) { available = release } else { remember(nil) }
+    }
+
+    /// Takes the update a check found, or nil when there is none.
+    private func remember(_ release: Release?) {
+        available = release
+        defaults.set(release.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.availableKey)
+    }
+
+    /// The settings' line about the last check. A known update wins over a failed new check: it is
+    /// still true, and the failure says nothing about it.
+    var statusText: String {
+        if status == .checking { return "Checking\u{2026}" }
+        if let available { return "Version \(available.version) is available, you have \(version)" }
+        switch status {
+        case .idle, .checking: return "Version \(version)"
+        case .upToDate: return "Up to date, version \(version)"
+        case .failed: return "Could not reach GitHub"
+        }
+    }
 
     /// Bumped whenever the switch goes off. A check carries the value it started under, and a
     /// result that comes back under an older one is thrown away. Without it a request already in
@@ -82,7 +109,7 @@ final class UpdateChecker: NSObject {
     /// On by default; read through `object(forKey:)` because `bool(forKey:)`
     /// reports an unset key as false.
     var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
+        defaults.object(forKey: Self.enabledKey) as? Bool ?? true
     }
 
     static var currentVersion: String {
@@ -118,7 +145,7 @@ final class UpdateChecker: NSObject {
             // Switched off, so a row that says an update is available would be
             // a result of a check the user just turned off. Check Now brings it
             // back.
-            available = nil
+            remember(nil)
             generation += 1
             if status != .checking { status = .idle }
         }
@@ -126,7 +153,7 @@ final class UpdateChecker: NSObject {
 
     func checkIfDue() {
         guard isEnabled else { return }
-        let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
+        let last = defaults.double(forKey: Self.lastCheckKey)
         guard Date().timeIntervalSince1970 - last >= Self.interval else { return }
         Task { await check() }
     }
@@ -140,7 +167,7 @@ final class UpdateChecker: NSObject {
 
         var request = URLRequest(url: Self.latestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("\(Self.userAgentName)/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("\(AppIdentity.name.replacingOccurrences(of: " ", with: "-"))/\(version)", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await fetch(request)
@@ -160,16 +187,16 @@ final class UpdateChecker: NSObject {
             let latest = try JSONDecoder().decode(LatestRelease.self, from: data)
             // Only a successful check counts toward the daily interval, so a
             // failure is retried on the next hourly tick.
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
+            defaults.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
 
-            let version = latest.tagName.hasPrefix("v") ? String(latest.tagName.dropFirst()) : latest.tagName
-            guard Self.isNewer(version, than: Self.currentVersion) else {
-                available = nil
+            let latestVersion = latest.tagName.hasPrefix("v") ? String(latest.tagName.dropFirst()) : latest.tagName
+            guard Self.isNewer(latestVersion, than: version) else {
+                remember(nil)
                 status = .upToDate
                 return
             }
-            let release = Release(version: version, page: latest.htmlURL)
-            available = release
+            let release = Release(version: latestVersion, page: latest.htmlURL)
+            remember(release)
             status = .idle
             await notifyOnce(release, ticket: ticket)
         } catch {
@@ -232,7 +259,7 @@ final class UpdateChecker: NSObject {
     /// the one case that still retries.
     private func notifyOnce(_ release: Release, ticket: Int) async {
         guard Self.canNotify else { return }
-        guard UserDefaults.standard.string(forKey: Self.notifiedKey) != release.version else { return }
+        guard defaults.string(forKey: Self.notifiedKey) != release.version else { return }
         let center = UNUserNotificationCenter.current()
         // An error is not an answer. It used to read as a denial and record the version, so a
         // transient failure meant that version was never offered. Only a real "no" is recorded.
@@ -245,13 +272,13 @@ final class UpdateChecker: NSObject {
         // The permission prompt waits for the user, long enough for the switch to go off.
         guard ticket == generation else { return }
         guard granted else {
-            UserDefaults.standard.set(release.version, forKey: Self.notifiedKey)
+            defaults.set(release.version, forKey: Self.notifiedKey)
             return
         }
 
         let content = UNMutableNotificationContent()
-        content.title = "\(Self.appName) \(release.version) is available"
-        content.body = "You have \(Self.currentVersion). Click to open the release page."
+        content.title = "\(AppIdentity.name) \(release.version) is available"
+        content.body = "You have \(version). Click to open the release page."
         content.userInfo = ["url": release.page.absoluteString]
         let request = UNNotificationRequest(identifier: "update-\(release.version)", content: content, trigger: nil)
         do {
@@ -259,7 +286,7 @@ final class UpdateChecker: NSObject {
         } catch {
             return
         }
-        UserDefaults.standard.set(release.version, forKey: Self.notifiedKey)
+        defaults.set(release.version, forKey: Self.notifiedKey)
     }
 }
 

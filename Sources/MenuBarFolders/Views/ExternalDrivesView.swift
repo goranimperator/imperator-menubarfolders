@@ -3,15 +3,16 @@ import SwiftUI
 /// The external-drive scan, at the top of the settings sidebar: a master switch, then one
 /// row per mounted drive.
 ///
-/// The per-drive switch reads as "scan this drive", so it is the inverse of the stored
-/// exclusion in `VolumeScanSettings.excludedVolumeNames`. The list refreshes on mount and
-/// unmount, because a drive's row is the only place its name appears and pulling the cable
-/// is exactly when that row goes away.
+/// The list refreshes on mount and unmount, because a drive's row is the only place its name
+/// appears and pulling the cable is exactly when that row goes away.
 struct ExternalDrivesView: View {
 
-    @State private var scanEnabled = VolumeScanSettings.scanExternalDrives
-    @State private var excluded = VolumeScanSettings.excludedVolumeNames
-    @State private var volumes: [URL] = []
+    private let settings = VolumeScanSettings()
+    @State private var scanEnabled = VolumeScanSettings().scanExternalDrives
+    @State private var drives: [ExternalDrive] = []
+    /// What the switches were set to here. The stored choices tell no view that they changed.
+    @State private var scanned: [ExternalDrive.ID: Bool] = [:]
+    @State private var search: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -19,27 +20,29 @@ struct ExternalDrivesView: View {
                 .help("Look for apps on mounted external drives")
 
             if scanEnabled {
-                ForEach(volumes, id: \.self) { volume in
-                    let name = AppDiscovery.volumeName(of: volume)
-                    row(title: name, isOn: driveBinding(name))
+                ForEach(drives) { drive in
+                    let title = drive.title(among: drives)
+                    row(title: title, isOn: driveBinding(drive))
                         .padding(.leading, 12)
-                        .help("Scan \(name) for apps")
+                        .help("Scan \(title) for apps")
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear(perform: reloadVolumes)
+        .onAppear(perform: reloadDrives)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-            reloadVolumes()
+            reloadDrives()
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-            reloadVolumes()
+            reloadDrives()
         }
     }
 
     @ViewBuilder
     private func row(title: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 6) {
+        // No gap of its own: the switch's layout box leaves 24pt beside what it draws, and with a gap
+        // on top the title was cut short in the narrowest sidebar.
+        HStack(spacing: 0) {
             // The secondary foreground keeps it quieter than the folders below.
             Text(title)
                 .font(.caption)
@@ -47,7 +50,7 @@ struct ExternalDrivesView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
 
             BrandSwitch(title: title, isOn: isOn)
         }
@@ -59,24 +62,28 @@ struct ExternalDrivesView: View {
             get: { scanEnabled },
             set: { newValue in
                 scanEnabled = newValue
-                VolumeScanSettings.scanExternalDrives = newValue
+                settings.scanExternalDrives = newValue
             }
         )
     }
 
-    private func driveBinding(_ name: String) -> Binding<Bool> {
+    private func driveBinding(_ drive: ExternalDrive) -> Binding<Bool> {
         Binding(
-            get: { !excluded.contains(name) },
+            get: { scanned[drive.id] ?? settings.isScanned(drive) },
             set: { shouldScan in
-                if shouldScan { excluded.remove(name) } else { excluded.insert(name) }
-                VolumeScanSettings.excludedVolumeNames = excluded
+                scanned[drive.id] = shouldScan
+                settings.setScanned(shouldScan, for: drive)
             }
         )
     }
 
-    private func reloadVolumes() {
-        Task {
-            volumes = await AppDiscovery.scanExternalVolumes()
+    private func reloadDrives() {
+        // Two drives going at once start two searches, and the slower, older one must not have
+        // the last word.
+        search?.cancel()
+        search = Task {
+            let found = await ExternalDrive.mounted()
+            if !Task.isCancelled { drives = found }
         }
     }
 }

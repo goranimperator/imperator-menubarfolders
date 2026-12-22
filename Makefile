@@ -11,11 +11,13 @@ SDK_VERSION  = $(shell xcrun --sdk macosx --show-sdk-version)
 # changes on every build, so every update would look like a different app and drop
 # the login item.
 CODESIGN_IDENTITY ?= Imperator Dev
+# The hardened runtime keeps other programs from loading their code into the app.
+CODESIGN     = codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)"
 
 # The GitHub release notes; `make release` comes from imperator.mk.
 RELEASE_NOTES_FILE = release-notes.md
 
-.PHONY: all build install run clean dist
+.PHONY: all build test install run clean dist
 
 all: build
 
@@ -38,8 +40,12 @@ build:
 	cp Resources/AppIcon.icns "$(BUNDLE)/Contents/Resources/AppIcon.icns"
 	@if [ "$(CODESIGN_IDENTITY)" != "-" ] && ! security find-identity -v -p codesigning | grep -qF -e "$(CODESIGN_IDENTITY)"; then \
 		echo "error: codesigning identity '$(CODESIGN_IDENTITY)' not found. Ad-hoc drops the login item on every update." >&2; exit 1; fi
-	codesign --force --sign "$(CODESIGN_IDENTITY)" "$(BUNDLE)"
+	$(CODESIGN) "$(BUNDLE)"
 	@echo "Built: $(BUNDLE)"
+
+# Debug build, nothing installed and nothing asked over the network.
+test:
+	swift test
 
 install: build
 	@pkill -x $(BINARY_NAME) 2>/dev/null || true
@@ -60,7 +66,7 @@ dist: check-version build
 	rm -f "$(ZIP)"
 	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" "$(BUNDLE)/Contents/Info.plist"
 	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(BUILD_NUMBER)" "$(BUNDLE)/Contents/Info.plist"
-	codesign --force --sign "$(CODESIGN_IDENTITY)" "$(BUNDLE)"
+	$(CODESIGN) "$(BUNDLE)"
 	ditto -c -k --sequesterRsrc --keepParent "$(BUNDLE)" "$(ZIP)"
 	@echo "Packaged: $(ZIP)"
 

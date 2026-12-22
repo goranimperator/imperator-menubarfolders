@@ -1,3 +1,5 @@
+// The same file in Imperator MenuBarFolders and Imperator DockFolders. Change it in one and copy
+// it to the other unchanged.
 import SwiftUI
 
 /// The icon and title of one of the sidebar's action rows: Add Folder, Settings.

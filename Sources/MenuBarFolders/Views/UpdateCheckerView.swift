@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Check for updates, last in the settings window sidebar, after the drive scan and
 /// Open at Login (brandbook 6.4's order). Two lines: the switch, then what the last
-/// check found and the Check Now button.
+/// check found and the Check Now button. An update that is waiting takes a third, for its
+/// buttons.
 ///
 /// The row repeats the drive scan's shape: caption label, the shared switch, the
 /// 20pt margin. The buttons are plain text in `PressedButtonStyle` (brandbook 7.1),
@@ -30,19 +31,21 @@ struct UpdateCheckerView: View {
             // about a daily check that is not running.
             .help("Check GitHub once a day for a newer version")
 
-            HStack(spacing: 8) {
-                // Brandbook 3.2: small text is .caption, never .caption2, and never
-                // .tertiary at that size.
-                Text(statusText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Spacer(minLength: 4)
-                if let update = checker.available {
+            if let update = checker.available {
+                // The text on a line of its own: beside two buttons it was cut short at the
+                // sidebar's usual width, and at its narrowest the buttons broke mid-word.
+                status
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
                     textButton("Download") { UpdateChecker.open(update.page) }
+                    checkNow
                 }
-                textButton("Check Now") { Task { await checker.check() } }
-                    .disabled(checker.status == .checking)
+            } else {
+                HStack(spacing: 8) {
+                    status
+                    Spacer(minLength: 4)
+                    checkNow
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,27 +57,27 @@ struct UpdateCheckerView: View {
         }
     }
 
-    @ViewBuilder
+    /// Brandbook 3.2: small text is .caption, never .caption2, and never .tertiary at that size.
+    private var status: some View {
+        Text(checker.statusText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            // Takes the height it needs. After the one-line "Checking" it was cut short instead
+            // of wrapping.
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var checkNow: some View {
+        textButton("Check Now") { Task { await checker.check() } }
+            .disabled(checker.status == .checking)
+    }
+
     private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.caption)
         }
         .buttonStyle(PressedButtonStyle())
-    }
-
-    private var statusText: String {
-        let current = UpdateChecker.currentVersion
-        if checker.status == .checking { return "Checking…" }
-        // An update the app already found wins over a failed re-check: it is
-        // still true, and the failure says nothing about it.
-        if let release = checker.available {
-            return "Version \(release.version) is available, you have \(current)"
-        }
-        switch checker.status {
-        case .idle, .checking: return "Version \(current)"
-        case .upToDate: return "Up to date, version \(current)"
-        case .failed: return "Could not reach GitHub"
-        }
     }
 }

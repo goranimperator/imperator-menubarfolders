@@ -23,7 +23,11 @@ struct ContentView: View {
             }
         }
         // A folder's panel asked for its folder: show it, then clear the request.
-        .onAppear(perform: showRequestedFolder)
+        .onAppear {
+            showRequestedFolder()
+            // The detail pane opens on the first folder, so that row is the marked one.
+            if selectedFolder == nil { selectedFolder = store.folders.first }
+        }
         .onChange(of: store.folderToShowInSettings) { _, _ in showRequestedFolder() }
         .onChange(of: store.folders) { _, newFolders in
             if let sel = selectedFolder,
@@ -43,13 +47,10 @@ struct ContentView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             // No app name heading here: the window title bar already carries it.
-            // Saving is off for the run when folders.json could not be read or copied. The alert
-            // at launch is the only other word of it, and every create and rename afterwards
-            // would look as if it worked and be gone at the next launch.
-            if store.savingBlocked {
+            if let problem = store.saveProblem {
                 // The book's error colour and small size (brandbook 2, 3.2): brand red
                 // text is too dark to read on this window.
-                Text("Changes are not being saved. folders.json could not be read.")
+                Text(problem)
                     .font(.caption)
                     .foregroundStyle(AppColors.error)
                     .padding(.horizontal, 20)
@@ -134,6 +135,7 @@ struct NewFolderSheet: View {
                 }
                 .buttonStyle(PressedButtonStyle())
                 .help("Change icon")
+                .accessibilityLabel("Change icon")
 
                 TextField("Folder name", text: $name)
                     .textFieldStyle(.bordered)

@@ -85,6 +85,10 @@ enum FolderFile {
         Set(Mirror(reflecting: value).children.compactMap(\.label))
     }
 
+    /// How many copies of each kind stay. Every damaged file that differs leaves one, and nothing
+    /// else takes them away.
+    private static let copiesKept = 5
+
     /// Keeps a copy of `data` next to the file, unless an earlier copy of exactly these bytes is
     /// already there. The name carries the time so two different files cannot collide, which also
     /// meant a damaged file that was never saved gained a new copy on every launch.
@@ -107,6 +111,11 @@ enum FolderFile {
             }
             try FileManager.default.copyItem(at: url, to: backup)
             result.backupURL = backup
+            // The oldest go, never the one just made. The name ends in the time it was made.
+            let byAge = existing.sorted { age(of: $0, prefix) < age(of: $1, prefix) }
+            for old in byAge.dropLast(copiesKept - 1) {
+                try? FileManager.default.removeItem(at: dir.appending(path: old, directoryHint: .checkFileSystem))
+            }
         } catch {
             guard blocksOnFailure else {
                 NSLog("MenuBarFolders: could not keep a copy of folders.json: \(error)")
@@ -115,5 +124,9 @@ enum FolderFile {
             result.blocksSaving = true
             result.problem = (result.problem ?? "") + " A copy could not be made (\(error.localizedDescription)), so changes will not be saved."
         }
+    }
+
+    private static func age(of name: String, _ prefix: String) -> Int {
+        Int(name.dropFirst(prefix.count).prefix { $0.isNumber }) ?? 0
     }
 }

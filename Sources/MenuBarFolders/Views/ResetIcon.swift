@@ -1,3 +1,5 @@
+// The same file in Imperator MenuBarFolders and Imperator DockFolders. Change it in one and copy
+// it to the other unchanged.
 import AppKit
 
 /// Imperator EQ's reset icon, drawn the same way (Goran, 2026-12-20; brandbook 7.21): a

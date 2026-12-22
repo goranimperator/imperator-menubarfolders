@@ -12,9 +12,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.shared = self
 
         // Set process name (brand book §15.2)
-        ProcessInfo.processInfo.processName = "Imperator MenuBarFolders"
+        ProcessInfo.processInfo.processName = AppIdentity.name
 
         store = FolderStore()
+        AppPresence.shared.onReturn = AppEntry.forgetIcon(at:)
         // Every folder's icons, loaded off the main thread before the first panel opens.
         AppEntry.warmIcons(for: store.folders.flatMap { $0.apps.map(\.path) })
         menuBarManager = MenuBarManager(store: store, appDelegate: self)
@@ -22,12 +23,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         setupMainMenu()
         UpdateChecker.shared.start()
 
-        if store.folders.isEmpty {
+        // With every folder hidden, or none at all, there is no menu bar icon to click.
+        if !store.hasVisibleFolder {
             showSettingsWindow()
         }
         if let problem = store.loadProblem {
             showLoadProblem(problem)
         }
+    }
+
+    /// Opening the app again, from Finder or Spotlight, shows the settings window. AppKit does
+    /// nothing by itself here, and a menu bar too full to show the icons leaves no other way in.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // After AppKit's own handling, which can bring back a minimized window
+        // (imperator-dock-folder).
+        Task { showSettingsWindow() }
+        return true
     }
 
     /// Said once at launch when folders.json could not be read in full, so a folder that went
@@ -59,10 +70,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // App menu with Quit (brand book §7.17, §15.2)
         let appMenu = NSMenu()
         // Brand book §10.1: About is the first item under the app name menu.
-        appMenu.addItem(withTitle: "About Imperator MenuBarFolders",
+        appMenu.addItem(withTitle: "About \(AppIdentity.name)",
                         action: #selector(showAbout), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Imperator MenuBarFolders",
+        appMenu.addItem(withTitle: "Quit \(AppIdentity.name)",
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = appMenu
@@ -107,7 +118,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // the frame it had.
             if window.contentView == nil {
                 let frame = window.frame
-                window.contentView = NSHostingView(rootView: ContentView().environment(store))
+                window.contentView = settingsContent()
                 window.setFrame(frame, display: false)
             }
             window.makeKeyAndOrderFront(nil)
@@ -115,17 +126,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let contentView = ContentView()
-            .environment(store)
-
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 780, height: 500),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        window.title = "Imperator MenuBarFolders"
-        window.contentView = NSHostingView(rootView: contentView)
+        window.title = AppIdentity.name
+        window.contentView = settingsContent()
         // Centred first, then the saved frame on top of it: centring after the
         // autosave name moved the window back to the middle on every open (20.7).
         window.center()
@@ -144,5 +152,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak window] _ in
             MainActor.assumeIsolated { window?.contentView = nil }
         }
+    }
+
+    private func settingsContent() -> NSView {
+        NSHostingView(rootView: ContentView().environment(store))
     }
 }
