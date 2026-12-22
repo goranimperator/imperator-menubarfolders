@@ -32,11 +32,15 @@ Download the latest zip from
 `Imperator MenuBarFolders.app` to `/Applications`.
 
 The app is signed with a self-signed certificate and is not notarized, so Gatekeeper blocks the
-first launch. Right-click the app and choose **Open**, or clear the quarantine flag:
+first launch. Clear the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Imperator MenuBarFolders.app"
 ```
+
+Or open the app once and choose **Done**. Then open **System Settings > Privacy & Security**, scroll
+down and choose **Open Anyway**. Right-clicking the app and choosing **Open** no longer gets past
+Gatekeeper.
 
 There is no Dock icon. The app lives in the menu bar. On first launch it has no folders yet, so the
 settings window opens on its own. Opening the app again, from Finder or Spotlight, shows that window
