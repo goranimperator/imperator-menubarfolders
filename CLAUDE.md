@@ -150,6 +150,12 @@ Full checklist:
   written once through `reorderFolders(to:)`. A click that does not move still reaches the row and
   its eye and trash. The Move Up and Move Down accessibility actions move a row one step, with
   `spring(response: 0.32, dampingFraction: 0.8)` as the settle
+- **Sidebar row menu**: a right-click offers **Hide from Menu Bar** or **Show in Menu Bar**, **Rename**
+  and **Delete Folder**, the same three as a row in imperator-dock-folder, where the first one is the
+  Dock (Goran, 2026-12-23). Rename and a double-click on the name open a field in the row (brand book
+  19). The row keeps its height while the field is open, or the click that ends the edit would miss
+  the button it was on in a row below, and the rows cannot be dragged meanwhile. The field is known by
+  the folder's id and starts from the name the store has now
 - **App grid**: the detail pane is `AppGridCarousel`, a paged grid and the same file as in
   imperator-dock-folder. What differs is passed in: `customNames` and `removeFrom`. Hold an app for
   380ms, or press **Arrange**, and the grid starts arranging: the icons wiggle and remove badges
