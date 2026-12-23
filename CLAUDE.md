@@ -269,7 +269,8 @@ Full checklist:
   network traffic and it is deliberate, so do not remove it as network code nobody asked for and do
   not widen what it sends. Once a day it makes one `GET` to
   `https://api.github.com/repos/goranimperator/imperator-menubarfolders/releases/latest` and sends
-  nothing but `Imperator-MenuBarFolders/<version>` as the User-Agent, which GitHub requires. Name and
+  `Imperator-MenuBarFolders/<version>` as the User-Agent, which GitHub requires. `URLSession` adds the
+  user's preferred languages (`Accept-Language`), and the README says so. Name and
   slug come from `AppIdentity`. The slug is the GitHub name, not the checkout directory (`imperator-menubarfolders` against
   `imperator-menu-bar-folders`). Rules it keeps: on by default with a switch, and **Check Now** runs
   even with the switch off; the notification permission is asked only when there is an update to

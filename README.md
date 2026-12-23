@@ -50,7 +50,7 @@ whenever you need it.
 
 | Permission | What for |
 |------------|----------|
-| Network | One request a day: the update check, a `GET` to `api.github.com/repos/goranimperator/imperator-menubarfolders/releases/latest`. It sends nothing but the app's name and version as the User-Agent GitHub requires. No telemetry, no analytics, nothing about you. Turn it off with **Check for updates** in the sidebar. |
+| Network | One request a day: the update check, a `GET` to `api.github.com/repos/goranimperator/imperator-menubarfolders/releases/latest`. The app sends its name and version, as the User-Agent GitHub requires. macOS adds your preferred languages, and GitHub sees your IP address, as with any web request. No telemetry, no analytics, nothing about your folders or apps. Turn it off with **Check for updates** in the sidebar. |
 | Notifications | One notification per new version, to say an update is out. Asked for only when there is an update to report, never at first launch. Deny it and the row in the sidebar still shows. |
 
 The app requests no Accessibility, Input Monitoring, or Automation grants, and declares no
@@ -250,7 +250,7 @@ shares.
 | `Sources/MenuBarFolders/Views/ClickAwayEndsEditing.swift` | A click outside a name field ends the edit, so the click saves it |
 | `Sources/MenuBarFolders/Services/FolderIcons.swift` | The 138 SF Symbols in the picker's order, the symbol each earlier icon name became, and pasted SVGs, cached as `NSImage` |
 | `Sources/MenuBarFolders/Views/AboutPanel.swift` | Brand book §10 About panel, `NSPanel` 300x260pt |
-| `Sources/MenuBarFolders/Views/AppGridCarousel.swift` | The paged app grid: arranging, swiping, remove badges, and the press monitor behind the hold |
+| `Sources/MenuBarFolders/Views/AppGridCarousel.swift` | The paged app grid: arranging, swiping, remove badges, renaming, and the monitor behind the hold and the right-click menu |
 | `Sources/MenuBarFolders/Views/AppPickerView.swift` | Add Apps: the searchable list of installed apps, scanned in the background, and **Choose Apps…** for apps anywhere on disk |
 | `Sources/MenuBarFolders/Views/AppCountText.swift` | "1 app", "2 apps" |
 | `Sources/MenuBarFolders/Views/BrandSwitch.swift` | The sidebar switch: stock, brand tint, drawn edge on the margin |
@@ -259,7 +259,7 @@ shares.
 | `Sources/MenuBarFolders/Views/DropLanding.swift` | Glides a dropped app or folder row into its place, by giving the drag image the place's frame through SwiftUI's private drop view |
 | `Sources/MenuBarFolders/Views/ExternalDrivesView.swift` | The drive scan switches, in the Settings section |
 | `Sources/MenuBarFolders/Views/FolderDetailView.swift` | The detail pane: the folder's header with Arrange and Add Apps, the Icon, Per row and Per page bar, and the app grid |
-| `Sources/MenuBarFolders/Views/FolderListView.swift` | The sidebar's folder rows: grip, glyph, name, eye and trash, and their drag to reorder |
+| `Sources/MenuBarFolders/Views/FolderListView.swift` | The sidebar's folder rows: grip, glyph, name, eye and trash, the name field, the right-click menu, and their drag to reorder |
 | `Sources/MenuBarFolders/Views/FolderPopoverView.swift` | The menu bar panel's content: header, paged app grid, page dots and footer, with the paging kept apart so a hover or a swipe redraws little |
 | `Sources/MenuBarFolders/Views/GridPreview.swift` | The page shape drawn small, at the end of the bar over the grid |
 | `Sources/MenuBarFolders/Views/IconPickerView.swift` | The icon picker: the SF Symbols, searchable by name or by an earlier icon's name, and Paste SVG |
