@@ -90,7 +90,7 @@ The settings window is where folders are built:
 | Choose Apps… | Pick apps anywhere on disk, for anything the scan does not reach |
 | Scan drives for apps | Look for apps on mounted external drives, with one switch per drive under it |
 | Check for updates | Ask GitHub once a day for a newer release; **Check Now** asks straight away |
-| Double-click an app | Give it a custom label. Return or a click elsewhere saves, Escape keeps the old label |
+| Double-click an app, or right-click it and choose **Rename** | Give it a custom label. Return or a click elsewhere saves, Escape keeps the old label |
 | Eye | Hide a folder from the menu bar, or bring it back |
 | Drag | Reorder folders in the sidebar, or, while arranging, apps in the grid: the row or icon lifts and the rest slide out of its way. The menu bar icons follow the sidebar order |
 

@@ -173,7 +173,12 @@ Full checklist:
   monitor sees a click before the window turns it away. A dropped app stays on the page on screen
   (`keepOnPage`): in the flat list, a drop in the empty slot after a page's last app reads as before
   the next page's first. The Move Left and Move Right accessibility actions start arranging and move
-  an app one step, and the grid follows it to its page. The remove badge is the iOS one,
+  an app one step, and the grid follows it to its page. A right-click on an app, or a click with
+  Control held, opens a menu with **Rename**, which VoiceOver has as an action too. The menu is an
+  `NSMenu` that `GridPressNSView` opens, and that click is the one it takes: from SwiftUI's
+  `.contextMenu` the grid's gestures took every first right-click (macOS 27.3, 2026-12-22).
+  `comeForwardForTyping()` runs before the name field opens, because a right-click leaves another app
+  in front and what is typed would go there. The remove badge is the iOS one,
   `minus.circle.fill` with a dark minus on a light grey disc, top left over the icon's corner at
   `offset(x: -6, y: -6)`. It is not the brand red on purpose: the badge marks an option, not an
   alarm, and a red mark on every icon made the arranging grid read as errors. The wiggle is a
@@ -225,7 +230,8 @@ Full checklist:
   `DragGesture(minimumDistance: 0)` on the panel's cells and on the grid behind them, which turns
   into a swipe past 6pt of travel; the settings grid takes its drags as App grid above says. In the
   panel both are measured in `PanelPager.space`, which stands still. How far the pages follow and
-  when a released swipe turns one is `PageSwipe`, the same for the panel and the grid. The cells are
+  when a released swipe turns one is `PageSwipe`, the same for the panel and the grid, and so is the
+  spring of the turn (`AppGridCarousel.pageTurn`). The cells are
   deliberately not `Button`s: a button fires on mouse-up wherever the pointer has been, so a swipe
   begun on an icon launched that app when it was released
 - **Where the scroll comes from**: one route for both. The settings window's grid and the menu bar

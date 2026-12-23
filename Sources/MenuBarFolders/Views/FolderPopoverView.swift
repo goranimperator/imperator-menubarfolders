@@ -293,7 +293,6 @@ final class PanelPager {
     static let swipeSlop: CGFloat = 6
     /// The name of the coordinate space swipes are measured in.
     nonisolated static let space = "panel"
-    static let pageTurn = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.86)
 
     /// Click and drag sideways, the way the pages move under a finger on a phone.
     /// Past the slop a press is a swipe, and the strip follows it.
@@ -312,7 +311,7 @@ final class PanelPager {
         guard isSwiping else { return false }
         isSwiping = false
         let page = PageSwipe.target(from: currentPage, pageCount: totalPages, release: value, width: width)
-        withAnimation(Self.pageTurn) {
+        withAnimation(AppGridCarousel.pageTurn) {
             currentPage = page
             dragOffset = 0
         }
@@ -320,7 +319,7 @@ final class PanelPager {
     }
 
     func turn(to page: Int) {
-        withAnimation(Self.pageTurn) { currentPage = page }
+        withAnimation(AppGridCarousel.pageTurn) { currentPage = page }
     }
 }
 
